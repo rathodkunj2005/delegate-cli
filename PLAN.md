@@ -16,7 +16,7 @@ Not in scope: rooms, canvas, workflows, calendar, phone control, team sharing be
 
 | Decision | Choice | Why | Cost |
 |---|---|---|---|
-| Language | Rust | One static binary per system, good process and terminal libraries | The Swift engine is reimplemented, not shared. Two engines must keep the same accept rules. |
+| Language | Rust (confirmed by Kunj, December 29) | One static binary per system, good process and terminal libraries | The Swift engine is reimplemented, not shared. Two engines must keep the same accept rules. |
 | Rejected | Swift on all three | Would reuse 23,783 lines of DelegateCore, but 38 of its files import Darwin, the process layer uses `proc_pidinfo` and `posix_spawn`, and the task engine lives in the app on SwiftData | |
 | Shape | One binary, two roles: client, and a background daemon it starts itself | Tasks must continue after the terminal closes | Daemon upgrades and crashes need handling |
 | Store | SQLite, in this tool's own data folder | Works everywhere, safe with several terminals open | |
@@ -95,6 +95,10 @@ Each step ends with passing tests and a commit. Do not start the next one before
 
 Steps 1 to 5 must keep compiling for Linux and Windows, so platform problems do not pile up at step 6.
 
+## Repository
+
+Private: https://github.com/rathodkunj2005/delegate-cli (approved by Kunj, December 29). CI on Linux and Windows runs there. Set it up in step 0 with a build and the tests, so platform problems show early.
+
 ## Testing
 
 - Use the scripted fake agent for everything. It replays saved stream output, asks questions, fails, hangs and leaves child processes behind.
@@ -107,11 +111,10 @@ Steps 1 to 5 must keep compiling for Linux and Windows, so platform problems do 
 
 The defaults apply if nobody answers. None of them blocks steps 0 to 5.
 
-1. **GitHub repository?** Default: stay local. CI for Linux and Windows needs one, so step 6 waits for this. Recommended: private.
-2. **Should the Mac version also show the Mac app's tasks?** Default: no.
-3. **Windows without a Claude Code sandbox: warn, or refuse limited access?** Default: warn and wait for a yes.
-4. **What does `delegate open` do without an app?** Default: open the task in the terminal screen.
-5. **Own computer for a task (Linux container)?** The app's create request has it, but no command line option does. Default: leave it out.
+1. **Should the Mac version also show the Mac app's tasks?** Default: no.
+2. **Windows without a Claude Code sandbox: warn, or refuse limited access?** Default: warn and wait for a yes.
+3. **What does `delegate open` do without an app?** Default: open the task in the terminal screen.
+4. **Own computer for a task (Linux container)?** The app's create request has it, but no command line option does. Default: leave it out.
 
 ## Starting on January 2
 
@@ -119,6 +122,6 @@ The defaults apply if nobody answers. None of them blocks steps 0 to 5.
 2. Check the pinned commit. If 0.8.0 has shipped, compare the CLI files, move the pin and update PARITY.md.
 3. Check the Claude weekly limit before starting, and work in one session without parallel agents.
 4. Do step 0, then continue in order. Update PARITY.md in the same commit as each feature.
-5. Do not push, publish, install or replace `~/.local/bin/delegate` without Kunj's word.
+5. Do not make the repository public, publish a package, install, or replace `~/.local/bin/delegate` without Kunj's word. Ask before the first push of build work.
 
 The assumption this plan rests on: Claude Code and Codex accept the same launch flags and print the same stream on all three systems. Step 0 should check that against their documentation, and step 6 against the real programs.
