@@ -2,9 +2,11 @@
 
 The current `delegate` command cannot be ported as it is. It is a 4,687-line client, and the Mac app does the work: it owns the task store, runs the agents, makes the worktrees and applies accepts. A standalone tool needs its own engine. That engine is most of this project.
 
-Status, December 29, 2026: Kunj started the build early. Steps 1 to 3 work on macOS, tested with a scripted agent and one real Claude Code task. The full screen, slash commands and ACP agents are not built. The Linux and Windows code compiles in a type check and has never run. Counts are in PARITY.md.
+Status, December 29, 2026: Kunj started the build early. Steps 1 to 5 work on macOS, tested with a scripted agent and one real Claude Code task. ACP agents are not built. The test suite runs on Linux and Windows on every push. Counts are in PARITY.md.
 
-Next: run the Linux and Windows workflow (needs Kunj's yes to push), then step 4.
+Next: whatever the Windows run shows, then packages (step 6).
+
+The screen is a direct port of the Swift one, without a terminal library: rows are compared and only changed ones are sent. Ctrl+v belongs to Windows Terminal, so the review queue also opens with `/reviews` and from ctrl+f. Three details come from other tools: step verbs share a column (Hermes), replies and steps are marked `●` and `⎿` (Claude Code), and edits show their size (Codex).
 
 Different from the design below: modules are single files under `src/`, not folders. `allow`, `deny`, `settings` and `shutdown` are new commands, because there is no app to answer or set things in. Undo also works on git tasks, which the Mac command sends to the app. A folder without git is copied, and accepting writes the reviewed files back. Claude Code on Linux is limited with Landlock and told to keep its settings in `~/.claude` (`CLAUDE_CONFIG_DIR`), which must be checked with a signed-in Claude Code there.
 
@@ -126,6 +128,6 @@ The defaults apply if nobody answers. None of them blocks steps 0 to 5.
 2. Check the pinned commit. If 0.8.0 has shipped, compare the CLI files, move the pin and update PARITY.md.
 3. Check the Claude weekly limit before starting, and work in one session without parallel agents.
 4. Do step 0, then continue in order. Update PARITY.md in the same commit as each feature.
-5. Do not make the repository public, publish a package, install, or replace `~/.local/bin/delegate` without Kunj's word. Ask before the first push of build work.
+5. Do not make the repository public, publish a package, install, or replace `~/.local/bin/delegate` without Kunj's word. Pushing build work to the private repository is approved (December 29).
 
 The assumption this plan rests on: Claude Code and Codex accept the same launch flags and print the same stream on all three systems. Step 0 should check that against their documentation, and step 6 against the real programs.

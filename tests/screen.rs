@@ -147,3 +147,238 @@ fn only_changed_rows_are_sent() {
     let second = painter.update(render(&mut model), Paint::PLAIN, None);
     assert!(second.len() * 6 < first.len(), "{} of {} bytes", second.len(), first.len());
 }
+
+// MARK: What each command and key asks for
+
+fn opened(state: &str) -> Model {
+    let mut model = screen(100, 30, vec![task(1, "Ship it", state, "idle", Some(1)), task(2, "Other", "todo", "idle", Some(2))]);
+    model.go(Some(Uuid::from_u128(1)));
+    let detail: Detail = serde_json::from_value(json!({ "task": task(1, "Ship it", state, "idle", Some(1)), "request": "ship", "summary": "Done.\n```sh\nmake\n```", "error": null, "questions": [], "planReady": false, "changedFiles": ["a.txt"], "acceptEffects": [], "sessionID": "s-1", "workspace": "/work/one", "model": "opus", "access": "Project", "queuedMessages": 0, "feedPath": "/none" })).expect("detail");
+    model.handle(Event::Detail(Box::new(detail)));
+    model
+}
+
+#[test]
+fn slash_commands_on_a_task_send_the_right_request() {
+    let id = Uuid::from_u128(1);
+    type Check = fn(&Request, Uuid) -> bool;
+    let table: Vec<(&str, Check)> = vec![
+        ("/start", |r, i| matches!(r, Request::Retry { id } if *id == i)), ("/retry", |r, _| matches!(r, Request::Retry { .. })),
+        ("/stop", |r, i| matches!(r, Request::Stop { id } if *id == i)), ("/archive", |r, _| matches!(r, Request::Archive { .. })),
+        ("/switch codex use tabs", |r, _| matches!(r, Request::SwitchAgent { agent: Agent::Codex, note, .. } if note == "use tabs")),
+        ("/fresh be brief", |r, _| matches!(r, Request::Fresh { note, .. } if note == "be brief")), ("/compact", |r, _| matches!(r, Request::Fresh { .. })),
+        ("/rename New name", |r, _| matches!(r, Request::Rename { title, .. } if title == "New name")), ("/undo", |r, _| matches!(r, Request::Undo { .. })),
+        ("/diff", |r, _| matches!(r, Request::Review { .. })), ("/accept", |r, _| matches!(r, Request::Review { .. })),
+        ("/check", |r, _| matches!(r, Request::Check { agent: Agent::Codex, .. })), ("/attach 'my file.txt'", |r, _| matches!(r, Request::Attach { paths, .. } if paths == &["/home/me/site/my file.txt"])),
+        ("/model haiku", |r, _| matches!(r, Request::SetModel { model, .. } if model == "haiku")), ("/effort low", |r, _| matches!(r, Request::SetEffort { effort, .. } if effort == "low")),
+        ("/permissions read-only", |r, _| matches!(r, Request::SetAccess { access: Access::ReadOnly, .. })), ("/usage", |r, _| matches!(r, Request::Usage {})),
+        ("/release-notes", |r, _| matches!(r, Request::ReleaseNotes {})), ("/remember Use tabs", |r, _| matches!(r, Request::Remember { text, .. } if text == "Use tabs")),
+        ("/fork try rust", |r, i| matches!(r, Request::Create { new } if new.id != i && new.prompt.starts_with("try rust") && new.project_id == Some(Uuid::from_u128(1)))),
+        ("/btw why?", |r, _| matches!(r, Request::Create { new } if new.access == Some(Access::ReadOnly) && new.title.as_deref() == Some("Question: why?"))),
+        ("/loop 10m go on", |r, _| matches!(r, Request::Send { text, .. } if text == "go on")), ("/goal tests pass", |r, _| matches!(r, Request::Send { text, .. } if text.starts_with("Goal: tests pass"))),
+        ("please fix", |r, _| matches!(r, Request::Send { text, .. } if text == "please fix")),
+    ];
+    for (line, check) in table {
+        let mut model = opened("review");
+        typed(&mut model, line);
+        model.menu_index = 0;
+        let effects = press(&mut model, Key::Enter);
+        assert!(check(sent(&effects), id), "{line}: {effects:?}");
+    }
+    let mut model = opened("review");
+    model.run("delete", "");
+    assert!(matches!(sent(&press(&mut model, Key::Text("y".into()))), Request::Delete { .. }));
+}
+
+#[test]
+fn slash_commands_on_the_list_start_the_right_work() {
+    let created = |effects: &Effects| -> Vec<NewTask> { effects.iter().filter_map(|e| if let Effect::Send(Request::Create { new }, _) = e { Some(new.clone()) } else { None }).collect() };
+    let enter = |line: &str| { let mut model = screen(100, 30, vec![]); typed(&mut model, line); let effects = press(&mut model, Key::Enter); (created(&effects), effects, model) };
+    let both = enter("/both add a page").0;
+    assert_eq!(both.iter().map(|t| t.agent).collect::<Vec<_>>(), [Agent::ClaudeCode, Agent::Codex]);
+    let mut model = screen(100, 30, vec![]);
+    let batch = created(&model.run("batch", "- one\n2. two\n[ ] three"));
+    assert_eq!(batch.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["one", "two", "three"]);
+    let (plan, _, model) = enter("/plan a cache");
+    assert!(plan[0].plan_first && !model.plan_first);
+    for prompt in catalog::PROMPTS {
+        let line = format!("/{}{}", prompt.name, if prompt.needs_text { " the login" } else { " " });
+        let (new, effects, _) = enter(&line);
+        assert_eq!(new.len(), 1, "{line}: {effects:?}");
+        assert!(new[0].title.as_deref().is_some_and(|t| t.starts_with(prompt.title)) && (new[0].access == Some(Access::ReadOnly)) == prompt.read_only, "{line}");
+    }
+    let (_, effects, _) = enter("!make test");
+    assert!(effects.iter().any(|e| matches!(e, Effect::Visit(v) if v.waits && v.arguments.last().is_some_and(|a| a.contains("make test")))));
+    assert!(enter("/etc/hosts is odd").0.len() == 1, "a path is a message");
+}
+
+#[test]
+fn an_unconfirmed_task_is_sent_again_with_its_own_id() {
+    let mut model = screen(100, 30, vec![]);
+    typed(&mut model, "once");
+    let effects = press(&mut model, Key::Enter);
+    let Effect::Send(Request::Create { new }, purpose) = &effects[0] else { panic!() };
+    model.handle(Event::Unconfirmed(new.clone(), purpose.clone()));
+    let effects = model.run("recover", "");
+    assert!(matches!(sent(&effects), Request::Create { new: again } if again.id == new.id));
+}
+
+#[test]
+fn every_agent_command_hands_over_the_terminal() {
+    for guest in catalog::GUESTS {
+        for agent in guest.agents() {
+            let mut model = opened("review");
+            let effects = model.run_typed(guest.name, agent.key()).unwrap_or_default();
+            let done = effects.iter().any(|e| matches!(e, Effect::Visit(v) if v.arguments[0] == agent.key()));
+            // A command that needs a session of the other agent says so.
+            assert!(done || model.toast.as_ref().is_some_and(|t| t.error), "/{} {}", guest.name, agent.key());
+        }
+    }
+    let mut model = opened("review");
+    let effects = model.run("terminal", "");
+    assert!(matches!(&effects[0], Effect::Visit(v) if v.arguments == ["claude", "--resume", "s-1"] && v.directory == "/work/one"));
+}
+
+#[test]
+fn copying_and_exporting_use_what_the_agent_said() {
+    let mut model = opened("review");
+    model.handle(Event::Feed(Uuid::from_u128(1), vec![Entry::new(Kind::Message, "", "First"), Entry::new(Kind::Message, "", "Second")]));
+    assert!(matches!(&model.run("copy", "")[0], Effect::Copy(t) if t.starts_with("Done.")));
+    assert!(matches!(&model.run("copy", "2")[0], Effect::Copy(t) if t == "First"));
+    assert!(matches!(&model.run("copy", "code")[0], Effect::Copy(t) if t == "make\n"));
+    assert!(matches!(&model.run("export", "out.md")[0], Effect::Export { path, text } if path == "/home/me/site/out.md" && text.contains("Second")));
+}
+
+#[test]
+fn preferences_change_and_are_saved() {
+    let mut model = screen(100, 30, vec![]);
+    for (command, read) in [("vim", (|m| m.preferences.vim) as fn(&Model) -> bool), ("title", |m| m.preferences.title), ("pets", |m| m.preferences.cat)] {
+        let before = read(&model);
+        assert_eq!(model.run(command, ""), [Effect::Save]);
+        assert_ne!(read(&model), before, "/{command}");
+    }
+    assert_eq!(model.run("theme", "forest"), [Effect::Save]);
+    model.run("color", "default");
+    assert_eq!((model.preferences.theme.as_str(), &model.preferences.accent), ("forest", &None));
+    // A theme is shown while it is only being looked at.
+    model.run("theme", "");
+    press(&mut model, Key::Down);
+    assert_ne!(model.paint().theme.name, "forest");
+    press(&mut model, Key::Escape);
+    assert_eq!(model.paint().theme.name, "forest");
+    model.run("statusline", "");
+    assert_eq!(press(&mut model, Key::Text(" ".into())), [Effect::Save]);
+}
+
+#[test]
+fn keys_do_what_the_help_says() {
+    let mut model = screen(100, 30, vec![task(1, "Ship", "review", "idle", Some(1)), task(2, "Far", "todo", "idle", Some(2)), task(3, "Near", "todo", "idle", Some(1))]);
+    let hidden = |m: &mut Model| render(m).text().contains("more in other projects");
+    assert!(hidden(&mut model));
+    press(&mut model, Key::Control('o'));
+    assert!(!hidden(&mut model) && render(&mut model).text().contains("Far"));
+    press(&mut model, Key::Control('o'));
+    press(&mut model, Key::Tab);
+    assert_eq!(model.agent, Some(Agent::Codex));
+    press(&mut model, Key::ShiftTab);
+    assert!(model.plan_first && render(&mut model).text().contains("plan first"));
+    typed(&mut model, "draft");
+    press(&mut model, Key::Newline);
+    typed(&mut model, "two");
+    assert_eq!(model.editor.text(), "draft\ntwo");
+    assert!(matches!(&press(&mut model, Key::Control('g'))[0], Effect::EditMessage(t) if t == "draft\ntwo"));
+    press(&mut model, Key::Control('y'));
+    assert_eq!(model.open, Some(Uuid::from_u128(1)));
+    press(&mut model, Key::Escape);
+    assert_eq!((model.open, model.editor.text().as_str()), (None, "draft\ntwo"), "the draft waits on the list");
+    press(&mut model, Key::Control('c'));
+    press(&mut model, Key::Down);
+    press(&mut model, Key::Enter);
+    assert_eq!(model.open, Some(Uuid::from_u128(3)));
+    press(&mut model, Key::Escape);
+    press(&mut model, Key::Control('f'));
+    typed(&mut model, "ship");
+    press(&mut model, Key::Enter);
+    assert_eq!(model.open, Some(Uuid::from_u128(1)));
+    press(&mut model, Key::Escape);
+    typed(&mut model, "?");
+    assert!(matches!(model.overlay, Some(Overlay::Info { .. })));
+    press(&mut model, Key::Escape);
+    assert!(!press(&mut model, Key::Control('c')).contains(&Effect::Quit));
+    assert!(press(&mut model, Key::Control('c')).contains(&Effect::Quit));
+    assert!(press(&mut model, Key::Control('d')).contains(&Effect::Quit));
+}
+
+#[test]
+fn questions_are_answered_by_number_or_in_words() {
+    let ask = || {
+        let mut model = opened("inProgress");
+        let mut detail = model.detail.clone().expect("detail");
+        detail.questions = serde_json::from_value(json!([{ "id": "q", "prompt": "Which?", "options": [{ "id": "a", "label": "Apple", "detail": "" }, { "id": "b", "label": "Pear", "detail": "" }], "allowsMultiple": false, "allowsCustomAnswer": true }])).expect("question");
+        detail.question_token = Some("t".into());
+        model.handle(Event::Detail(Box::new(detail)));
+        model
+    };
+    let mut model = ask();
+    assert!(render(&mut model).text().contains("2. Pear"));
+    assert!(matches!(sent(&press(&mut model, Key::Text("2".into()))), Request::Answer { answers, token, .. } if token == "t" && answers[0].option_ids == ["b"]));
+    let mut model = ask();
+    typed(&mut model, "a plum");
+    assert!(matches!(sent(&press(&mut model, Key::Enter)), Request::Answer { answers, .. } if answers[0].text == "a plum" && answers[0].option_ids.is_empty()));
+}
+
+#[test]
+fn a_question_about_access_can_wait_and_comes_back() {
+    let mut model = screen(100, 30, vec![task(1, "Ship", "inProgress", "queued", Some(1))]);
+    let mut new = model.board.clone().expect("board");
+    new.approval = Some(serde_json::from_value(json!({ "id": Uuid::from_u128(7), "taskID": Uuid::from_u128(1), "taskTitle": "Ship", "agent": "claudeCode", "access": "Project", "writes": "the task folder", "gaps": ["It can read anything"] })).expect("approval"));
+    model.handle(Event::Board(Box::new(new)));
+    assert!(render(&mut model).text().contains("Claude Code will run with"));
+    press(&mut model, Key::Escape);
+    assert!(!render(&mut model).text().contains("Claude Code will run with"));
+    model.go(Some(Uuid::from_u128(1)));
+    assert!(matches!(sent(&press(&mut model, Key::Text("y".into()))), Request::Approval { allow: true, .. }));
+}
+
+#[test]
+fn a_return_visit_says_what_changed() {
+    let mut model = Model::new("/home/me/site".into(), "/home/me".into());
+    model.handle(Event::Resize(140, 30));
+    model.previous_visit = Some(now() - 8_000.0);
+    model.handle(Event::Board(Box::new(board(vec![task(1, "Ship", "review", "idle", Some(1)), task(2, "Far", "review", "idle", Some(2))]))));
+    let text = render(&mut model).text();
+    assert!(text.contains("SINCE LAST VISIT  2 tasks changed") && text.contains("api · Claude Code"), "{text}");
+    model.run("reviews", "");
+    let review = Review { text: "+++ b/x\n@@ -0,0 +1 @@\n+hello\n".into(), is_diff: true, warnings: vec![], token: "t".into(), accept_effects: None };
+    let first = model.open.expect("open");
+    model.handle(Event::Reply(Reply::Review { review }, Purpose::QueueReview(first)));
+    assert!(render(&mut model).text().contains("REVIEW ORDER"));
+    press(&mut model, Key::Text("r".into()));
+    typed(&mut model, "shorter");
+    assert!(matches!(sent(&press(&mut model, Key::Enter)), Request::Send { text, .. } if text == "shorter"));
+    let effects = model.handle(Event::Reply(Reply::Done { message: "Sent.".into() }, Purpose::Revision(first, "shorter".into())));
+    assert!(matches!(sent(&effects), Request::Review { id } if *id != first), "the next change follows");
+}
+
+#[test]
+fn history_files_and_pages_are_in_reach() {
+    let mut model = screen(80, 24, vec![]);
+    model.preferences.remember("an earlier task");
+    press(&mut model, Key::Control('r'));
+    press(&mut model, Key::Enter);
+    assert_eq!(model.editor.text(), "an earlier task");
+    press(&mut model, Key::Control('c'));
+    model.library.files = vec!["src/main.rs".into(), "README.md".into()];
+    typed(&mut model, "see @main");
+    press(&mut model, Key::Enter);
+    assert_eq!(model.editor.text(), "see @src/main.rs ");
+    let mut model = opened("review");
+    model.handle(Event::Feed(Uuid::from_u128(1), (0..60).map(|n| Entry::new(Kind::Message, "", format!("Reply {n}"))).collect()));
+    assert!(render(&mut model).text().contains("Reply 59"));
+    press(&mut model, Key::PageUp);
+    let text = render(&mut model).text();
+    assert!(!text.contains("Reply 59") && text.contains("end newest output"), "{text}");
+    press(&mut model, Key::End);
+    assert!(render(&mut model).text().contains("Reply 59"));
+    assert_eq!(delegate::tui::theme::Depth::detect(|n| (n == "NO_COLOR").then(|| "1".into())).name(), "no colors");
+}

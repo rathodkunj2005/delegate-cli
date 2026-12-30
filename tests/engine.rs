@@ -285,3 +285,27 @@ fn the_small_commands_work() {
     assert!(folder.join(format!("delegate{}", std::env::consts::EXE_SUFFIX)).exists());
     w.ok(&["install", "--force"]);
 }
+
+/// Requests that only the full screen sends.
+#[test]
+fn the_screen_can_change_a_task() {
+    use delegate::{client::Client, protocol::*};
+    let world = World::git("screen");
+    let id = world.finished("WRITE a.txt two");
+    let long: uuid::Uuid = world.show(&id)["task"]["id"].as_str().unwrap().parse().unwrap();
+    let client = Client { root: world.root.join("data") };
+    for request in [Request::SetModel { id: long, model: "fast".into() }, Request::SetEffort { id: long, effort: "low".into() }, Request::SetAccess { id: long, access: Access::ReadOnly }, Request::Rename { id: long, title: "Renamed".into() }] {
+        client.change(&request, 30).unwrap();
+    }
+    let detail = client.detail(long).unwrap();
+    assert_eq!((detail.task.title.as_str(), detail.model.as_deref(), detail.effort.as_deref(), detail.access_mode), ("Renamed", Some("fast"), Some("low"), Some(Access::ReadOnly)));
+    assert!(!client.text(&Request::ReleaseNotes {}).unwrap().1.is_empty());
+    let asked = world.begin("ASK", &[]);
+    let shown = world.until(&asked, "awaitingInput");
+    let asked: uuid::Uuid = shown["task"]["id"].as_str().unwrap().parse().unwrap();
+    let token = client.detail(asked).unwrap().question_token.unwrap();
+    client.change(&Request::Answer { id: asked, token: token.clone(), answers: vec![Answer { question_id: "q".into(), option_ids: vec!["a".into()], text: String::new() }] }, 30).unwrap();
+    assert!(client.change(&Request::Answer { id: asked, token, answers: vec![] }, 30).is_err(), "answered twice");
+    assert!(client.change(&Request::Delete { id: long }, 30).unwrap().starts_with("Deleted."));
+    assert!(client.detail(long).is_err());
+}

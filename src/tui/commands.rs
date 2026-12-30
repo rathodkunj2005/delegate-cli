@@ -286,7 +286,7 @@ impl Model {
         lines.push(match crate::platform::write_limit_name() { Some(name) => format!("✓ Claude Code's writes can be limited here with {name}"), None => "✗ Nothing on this computer limits Claude Code's writes".into() });
         lines.push(match &self.library.root { Some(root) => format!("✓ Project at {root}"), None => "✗ This folder is not in a project, so tasks get a folder of their own".into() });
         let skills = self.saved().filter(|s| s.is_skill).count();
-        lines.push(format!("✓ {} saved prompts, {skills} skills, {} file names", self.saved().count() - skills, self.library.files.len()));
+        lines.push(format!("✓ {}, {}, {}", crate::util::plural(self.saved().count() - skills, "saved prompt"), crate::util::plural(skills, "skill"), crate::util::plural(self.library.files.len(), "file name")));
         lines.push(format!("✓ Terminal: {}, {}, {}, {} × {}", if self.terminal.is_empty() { "unknown" } else { &self.terminal }, self.depth.name(), match self.preferences.dark { Some(true) => "dark background", Some(false) => "light background", None => "background not reported" }, self.width, self.height));
         lines
     }

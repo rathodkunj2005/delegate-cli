@@ -2,10 +2,13 @@
 
 Hands work to Claude Code and Codex from the terminal, and keeps it going after the terminal closes. One Rust program, no Mac app needed.
 
-It is not finished. On macOS you can start, watch, review, accept and undo tasks. The full screen and slash commands are missing, and Linux and Windows have only been type-checked. [PARITY.md](PARITY.md) has the exact count, and [PLAN.md](PLAN.md) what comes next.
+Bare `delegate` opens the full screen: tasks by what they need, a message box, and 61 slash commands (`/` lists them, `?` shows the keys). In a pipe, every command prints plain text or JSON instead. [PARITY.md](PARITY.md) compares it with the Mac app's command: 243 of 254 rows done.
+
+On an M-series Mac the first screen is drawn 13 ms after launch and a key shows up in 0.3 ms (medians of 15 runs, release build).
 
 ```sh
 cargo build --release
+target/release/delegate
 target/release/delegate "fix the tests"
 target/release/delegate help
 ```
