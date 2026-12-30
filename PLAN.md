@@ -2,7 +2,11 @@
 
 The current `delegate` command cannot be ported as it is. It is a 4,687-line client, and the Mac app does the work: it owns the task store, runs the agents, makes the worktrees and applies accepts. A standalone tool needs its own engine. That engine is most of this project.
 
-Status: plan only. Nothing is built. Build starts January 2, 2027.
+Status, December 29, 2026: Kunj started the build early. Steps 1 to 3 work on macOS, tested with a scripted agent and one real Claude Code task. The full screen, slash commands and ACP agents are not built. The Linux and Windows code compiles in a type check and has never run. Counts are in PARITY.md.
+
+Next: run the Linux and Windows workflow (needs Kunj's yes to push), then step 4.
+
+Different from the design below: modules are single files under `src/`, not folders. `allow`, `deny`, `settings` and `shutdown` are new commands, because there is no app to answer or set things in. Undo also works on git tasks, which the Mac command sends to the app. A folder without git is copied, and accepting writes the reviewed files back. Claude Code on Linux is limited with Landlock and told to keep its settings in `~/.claude` (`CLAUDE_CONFIG_DIR`), which must be checked with a signed-in Claude Code there.
 
 Spec source: `~/Delegate-release-next` at `28a8871e62629a376f86d9153ec74c34ecd16199` (0.8.0 in progress). Read it with `git show <sha>:<path>` so later edits there do not move the target. Move the pin on purpose, in its own commit, and update PARITY.md with it.
 
@@ -116,7 +120,7 @@ The defaults apply if nobody answers. None of them blocks steps 0 to 5.
 3. **What does `delegate open` do without an app?** Default: open the task in the terminal screen.
 4. **Own computer for a task (Linux container)?** The app's create request has it, but no command line option does. Default: leave it out.
 
-## Starting on January 2
+## Working rules
 
 1. Read this file, PARITY.md and the newest Delegate handoff in Notion.
 2. Check the pinned commit. If 0.8.0 has shipped, compare the CLI files, move the pin and update PARITY.md.

@@ -237,7 +237,7 @@ pub fn killed_by_signal(_: &std::process::ExitStatus) -> bool { false }
 
 pub fn is_executable_mode(metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
-    { use std::os::unix::fs::PermissionsExt; return metadata.permissions().mode() & 0o111 != 0; }
+    { use std::os::unix::fs::PermissionsExt; metadata.permissions().mode() & 0o111 != 0}
     #[cfg(windows)]
     { let _ = metadata; false }
 }
@@ -333,7 +333,7 @@ pub fn limited(_: &Path, _: &WriteLimit, _: &Path) -> Result<(PathBuf, Vec<Strin
 /// Limits this process and then becomes the program. Returns only when that failed.
 #[cfg(target_os = "linux")]
 pub fn become_limited(arguments: &[String]) -> String {
-    use landlock::{Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus, ABI};
+    use landlock::{AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus, ABI};
     use std::os::unix::process::CommandExt;
     let attempt = || -> std::result::Result<(), Box<dyn std::error::Error>> {
         let limit: WriteLimit = serde_json::from_slice(&std::fs::read(&arguments[0])?)?;

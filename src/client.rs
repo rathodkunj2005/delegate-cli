@@ -12,6 +12,12 @@ use uuid::Uuid;
 
 pub struct Client { pub root: PathBuf }
 
+impl Default for Client {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Client {
     pub fn new() -> Client {
         let root = platform::data_dir();

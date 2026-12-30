@@ -62,7 +62,7 @@ impl Parser {
                 "tool_use" => {
                     let name = text(block, "name")?;
                     if matches!(name, "StructuredOutput" | "TodoWrite") { return None; }
-                    if name == "Bash" { if let Some(id) = text(block, "id") { self.commands.insert(id.into()); } }
+                    if name == "Bash" && let Some(id) = text(block, "id") { self.commands.insert(id.into()); }
                     Some(feed(Kind::Tool, claude_tool(name, &block["input"]), clip(&block["input"].to_string(), 6000)))
                 }
                 _ => None,

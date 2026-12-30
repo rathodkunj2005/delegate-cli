@@ -1,6 +1,6 @@
 # Parity with the Mac app's `delegate`
 
-254 rows, 0 done. "All features" may be claimed only when every row says done, or changed with Kunj's agreement.
+254 rows, 58 done and 15 partial, on macOS only. "Partial" is written but has no test of its own. "All features" may be claimed only when every row says done, or changed with Kunj's agreement.
 
 Taken from the pinned commit `28a8871e62629a376f86d9153ec74c34ecd16199`. Status is `todo`, `partial`, `done` or `changed`. Mark a row done only with a test that would fail without it.
 
@@ -9,102 +9,102 @@ Taken from the pinned commit `28a8871e62629a376f86d9153ec74c34ecd16199`. Status 
 | Command | What it does | Status |
 |---|---|---|
 | delegate | Open the terminal screen in this folder | todo |
-| delegate "…" | Start a task here and watch it | todo |
-| run "…" | Start and print progress; `run -` reads stdin up to 262,144 bytes; `--` ends options | todo |
-| ls, list | Tasks in this folder, `--all` for everywhere | todo |
-| show | Status, questions, result | todo |
-| logs | Transcript, `-f` follows | todo |
-| send | Reply, answer or ask for changes | todo |
-| diff | What changed | todo |
-| accept | Review, confirm, accept; also approves a plan | todo |
-| check | Another agent judges the change | todo |
-| switch | Continue with another agent, optional note | todo |
-| fresh | Continue in a new session, optional note | todo |
-| attach | Give the agent files | todo |
-| undo | Put back what accepting changed | todo |
-| start, retry | Start or retry | todo |
-| stop | Stop the agent | todo |
-| archive | Archive | todo |
-| remember | Save something for later tasks in this project | todo |
-| usage | How much of each limit is used | todo |
+| delegate "…" | Start a task here and watch it | done |
+| run "…" | Start and print progress; `run -` reads stdin up to 262,144 bytes; `--` ends options | done |
+| ls, list | Tasks in this folder, `--all` for everywhere | done |
+| show | Status, questions, result | done |
+| logs | Transcript, `-f` follows | done |
+| send | Reply, answer or ask for changes | done |
+| diff | What changed | done |
+| accept | Review, confirm, accept; also approves a plan | done |
+| check | Another agent judges the change | done |
+| switch | Continue with another agent, optional note | done |
+| fresh | Continue in a new session, optional note | done |
+| attach | Give the agent files | done |
+| undo | Put back what accepting changed | done |
+| start, retry | Start or retry | done |
+| stop | Stop the agent | done |
+| archive | Archive | done |
+| remember | Save something for later tasks in this project | done |
+| usage | How much of each limit is used | partial |
 | open | **Changed:** opens the task in the terminal screen, because there is no app | todo |
-| agents | Which agents are ready | todo |
-| install | Put `delegate` on PATH; must work on Windows too | todo |
-| help, --help, -h | Help | todo |
-| version, --version, -v | Version, without connecting | todo |
+| agents | Which agents are ready | done |
+| install | Put `delegate` on PATH; must work on Windows too | done |
+| help, --help, -h | Help | done |
+| version, --version, -v | Version, without connecting | done |
 
 ## Options (12)
 
 | Option | What it does | Status |
 |---|---|---|
-| -a, --agent | claude, codex; also ACP by its configured name | todo |
-| -m, --model | Model for a new task | todo |
-| --plan | Plan before editing | todo |
-| --request-id | Same ID, same task | todo |
-| --json | ls, show, run, agents, diff, usage | todo |
-| -d, --detach | Return after creation | todo |
-| -f, --follow | Follow logs | todo |
-| --all | Every project | todo |
-| -y, --yes | Confirm accept or undo | todo |
-| --review-token | Required with --yes for a diff; only valid with --yes | todo |
-| --force | Replace an install link | todo |
-| Wrong option for a command | Refused with exit 64 | todo |
+| -a, --agent | claude, codex; also ACP by its configured name | done |
+| -m, --model | Model for a new task | partial |
+| --plan | Plan before editing | done |
+| --request-id | Same ID, same task | done |
+| --json | ls, show, run, agents, diff, usage | partial |
+| -d, --detach | Return after creation | done |
+| -f, --follow | Follow logs | done |
+| --all | Every project | done |
+| -y, --yes | Confirm accept or undo | done |
+| --review-token | Required with --yes for a diff; only valid with --yes | done |
+| --force | Replace an install link | done |
+| Wrong option for a command | Refused with exit 64 | done |
 
 ## Exit codes and output (6)
 
 | Item | What it does | Status |
 |---|---|---|
-| 0 | Succeeded, including detached creation or a turn ready for review | todo |
-| 1 | Failed or interrupted | todo |
-| 2 | Needs a person, or the person declined | todo |
-| 64 | Wrong usage or missing confirmation | todo |
-| JSON shapes | Same fields as the pinned commit for every --json command | todo |
-| stderr | Waiting reasons go there, so JSON on stdout stays valid | todo |
+| 0 | Succeeded, including detached creation or a turn ready for review | done |
+| 1 | Failed or interrupted | done |
+| 2 | Needs a person, or the person declined | done |
+| 64 | Wrong usage or missing confirmation | done |
+| JSON shapes | Same fields as the pinned commit for every --json command | partial |
+| stderr | Waiting reasons go there, so JSON on stdout stays valid | done |
 
 ## Rules (9)
 
 | Rule | What it does | Status |
 |---|---|---|
-| A folder belongs to its deepest project | Otherwise its git checkout becomes one; never the home folder | todo |
-| Every git task gets its own worktree | Folders without git get staged changes | todo |
-| First run asks about access | Per agent and access level, and lists what is not enforced | todo |
-| Second agent in a project asks once about sharing progress | That agent waits | todo |
-| Exact accept | Refused if files changed after the review; lists every effect first | todo |
-| Agents cannot change tasks | Detected through the process tree | todo |
-| One message limit | 6 MiB per message, 2 MiB per review, 4 KiB per memory | todo |
-| Version mismatch | Says how to fix it, does not guess | todo |
+| A folder belongs to its deepest project | Otherwise its git checkout becomes one; never the home folder | partial |
+| Every git task gets its own worktree | Folders without git get staged changes | done |
+| First run asks about access | Per agent and access level, and lists what is not enforced | done |
+| Second agent in a project asks once about sharing progress | That agent waits | done |
+| Exact accept | Refused if files changed after the review; lists every effect first | done |
+| Agents cannot change tasks | Detected through the process tree | done |
+| One message limit | 6 MiB per message, 2 MiB per review, 4 KiB per memory | partial |
+| Version mismatch | Says how to fix it, does not guess | partial |
 | Usage loop limits | /loop stops after a failure and runs only while the terminal is open | todo |
 
 ## Protocol requests (26)
 
 | Request | What it does | Status |
 |---|---|---|
-| `board` | Same as the pinned commit | todo |
-| `task` | Same as the pinned commit | todo |
-| `create` | Without `ownComputer` | todo |
-| `send` | Same as the pinned commit | todo |
-| `answer` | Same as the pinned commit | todo |
-| `stop` | Same as the pinned commit | todo |
-| `retry` | Same as the pinned commit | todo |
-| `archive` | Same as the pinned commit | todo |
-| `setModel` | Same as the pinned commit | todo |
-| `setEffort` | Same as the pinned commit | todo |
-| `setAccess` | Same as the pinned commit | todo |
-| `rename` | Same as the pinned commit | todo |
-| `delete` | Same as the pinned commit | todo |
-| `review` | Same as the pinned commit | todo |
-| `accept` | Same as the pinned commit | todo |
-| `approval` | Same as the pinned commit | todo |
+| `board` | Same as the pinned commit | done |
+| `task` | Same as the pinned commit | done |
+| `create` | Without `ownComputer` | done |
+| `send` | Same as the pinned commit | done |
+| `answer` | Same as the pinned commit | partial |
+| `stop` | Same as the pinned commit | done |
+| `retry` | Same as the pinned commit | done |
+| `archive` | Same as the pinned commit | done |
+| `setModel` | Same as the pinned commit | partial |
+| `setEffort` | Same as the pinned commit | partial |
+| `setAccess` | Same as the pinned commit | partial |
+| `rename` | Same as the pinned commit | partial |
+| `delete` | Same as the pinned commit | partial |
+| `review` | Same as the pinned commit | done |
+| `accept` | Same as the pinned commit | done |
+| `approval` | Same as the pinned commit | done |
 | `open` | **Changed:** no app to open | todo |
-| `share` | Answers the sharing question | todo |
-| `switchAgent` | Same as the pinned commit | todo |
-| `fresh` | Same as the pinned commit | todo |
-| `undo` | Same as the pinned commit | todo |
-| `check` | Same as the pinned commit | todo |
-| `attach` | Same as the pinned commit | todo |
-| `remember` | Same as the pinned commit | todo |
-| `usage` | Same as the pinned commit | todo |
-| `releaseNotes` | This tool's own notes | todo |
+| `share` | Answers the sharing question | done |
+| `switchAgent` | Same as the pinned commit | done |
+| `fresh` | Same as the pinned commit | done |
+| `undo` | Same as the pinned commit | done |
+| `check` | Same as the pinned commit | done |
+| `attach` | Same as the pinned commit | done |
+| `remember` | Same as the pinned commit | done |
+| `usage` | Same as the pinned commit | partial |
+| `releaseNotes` | This tool's own notes | partial |
 
 ## Keys (19)
 

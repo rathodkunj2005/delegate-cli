@@ -566,9 +566,8 @@ impl Service {
             let (_, conflicts) = workspace.repo.compare(source, &workspace.start.tree, &snapshot.point.tree)?;
             if !conflicts.is_empty() { warnings.push(format!("Accepting is not possible yet: you changed {} in your folder in the meantime.", list(&conflicts, 8))); }
         }
-        if let (Place::Worktree, Some(source)) = (workspace.place, &workspace.source) {
-            if Repo::at(source).head().as_deref() != Some(&workspace.start.head) { warnings.push("Your project has moved to another commit since this task started. This does not block accepting.".into()); }
-        }
+        if let (Place::Worktree, Some(source)) = (workspace.place, &workspace.source)
+            && Repo::at(source).head().as_deref() != Some(&workspace.start.head) { warnings.push("Your project has moved to another commit since this task started. This does not block accepting.".into()); }
         if let Some(summary) = &task.summary { warnings.push(format!("Agent report: {summary}")); }
         warnings.extend(task.evidence.iter().map(|e| format!("Agent claim: {e}")));
         let effects = { let e = self.lock(); e.effects(task) };

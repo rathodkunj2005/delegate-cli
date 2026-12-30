@@ -260,3 +260,28 @@ fn a_second_agent_asks_about_sharing_and_limits_are_kept() {
     assert!(w.ok(&["usage"]).contains("no reading yet"));
     assert_eq!(w.run(&["show", &second, "--plan"]).code, 64);
 }
+
+#[test]
+fn the_small_commands_work() {
+    let w = World::git("small");
+    assert!(w.ok(&["version"]).starts_with("delegate ") && w.ok(&["--help"]).contains("Exit codes"));
+    assert_eq!(w.json(&["agents", "--json"]).as_array().unwrap().len(), 2);
+    let mut piped = w.command(&["run", "-", "-d"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    std::io::Write::write_all(&mut piped.stdin.take().unwrap(), b"SAY from a pipe\n").unwrap();
+    let id = String::from_utf8(piped.wait_with_output().unwrap().stdout).unwrap().trim().to_string();
+    w.ok(&["allow", &id]);
+    assert!(w.ok(&["logs", &id, "-f"]).contains("from a pipe"));
+    w.until(&id, "awaitingReview");
+    w.ok(&["fresh", &id, "SAY again"]);
+    assert_eq!(w.until(&id, "awaitingReview")["summary"], "resumed=false");
+    assert!(w.ok(&["logs", &id]).contains("again"));
+    let listed = w.json(&["list", "--json"]);
+    assert!(listed[0]["updatedAt"].as_str().unwrap().ends_with('Z'));
+    w.ok(&["archive", &id]);
+    assert_eq!(w.json(&["ls", "--all", "--json"]), serde_json::json!([]));
+    assert_eq!(w.run(&["show", &id]).code, 1);
+    let folder = w.root.join("home/.local/bin");
+    w.ok(&["install"]);
+    assert!(folder.join(format!("delegate{}", std::env::consts::EXE_SUFFIX)).exists());
+    w.ok(&["install", "--force"]);
+}
