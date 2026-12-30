@@ -383,11 +383,14 @@ fn a_used_up_limit_continues_by_itself() {
     w.ok(&["stop", &id]);
     w.until(&id, "interrupted");
 
+    // Codex gives no time, so it looks again after half an hour, or when told to.
+    let id = w.begin("LIMIT spent 0", &["-a", "codex"]);
+    wait_for("the wait", || w.show(&id)["task"]["activity"].as_str().is_some_and(|a| a.contains("Codex's limit is used up")));
+    w.ok(&["start", &id]);
+    w.until(&id, "awaitingReview");
+
     w.ok(&["settings", "limit", "switch"]);
     let id = w.begin("LIMIT spent 5000", &[]);
-    // The other agent still needs its first yes for this folder.
-    wait_for("the other agent", || w.show(&id)["task"]["agent"] == "codex");
-    w.ok(&["allow", &id]);
     let done = w.until(&id, "awaitingReview");
     assert_eq!(done["task"]["agent"], "codex");
 

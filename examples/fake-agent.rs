@@ -30,6 +30,10 @@ fn main() {
             // Fails the way a used-up plan does, until the file exists.
             "LIMIT" if !std::path::Path::new(first).exists() => {
                 std::fs::write(first, "").unwrap();
+                if codex {
+                    say(serde_json::json!({ "type": "turn.failed", "error": { "message": "You've hit your usage limit. Try again later." } }));
+                    std::process::exit(1);
+                }
                 let resets = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + rest.parse::<u64>().unwrap();
                 say(serde_json::json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "resetsAt": resets } }));
                 say(serde_json::json!({ "type": "result", "subtype": "success", "is_error": true, "result": "You've hit your limit · resets 3am" }));

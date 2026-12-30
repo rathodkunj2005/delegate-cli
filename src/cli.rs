@@ -141,7 +141,16 @@ pub fn main(arguments: Vec<String>) -> i32 {
     }
 }
 
-fn complain(message: &str) { eprintln!("delegate: {}", clean(message)); }
+/// The name this program was installed under. Next to the Mac app's `delegate` it is `delegate-cli`.
+fn me() -> String { std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_str()?.to_string())).unwrap_or_else(|| "delegate".into()) }
+
+/// Commands in a hint, under the name that runs this program.
+fn named(text: &str) -> String { renamed(text, &me()) }
+fn renamed(text: &str, me: &str) -> String {
+    COMMANDS.iter().fold(text.to_string(), |text, (verb, ..)| text.replace(&format!("delegate {verb} "), &format!("{me} {verb} ")).replace(&format!("delegate {verb}."), &format!("{me} {verb}.")))
+}
+
+fn complain(message: &str) { eprintln!("delegate: {}", named(&clean(message))); }
 
 /// Writes to stdout. A closed pipe, as in "delegate logs | head", ends the program quietly.
 fn say(text: &str) { if writeln!(std::io::stdout(), "{text}").is_err() { std::process::exit(0); } }
@@ -225,7 +234,7 @@ impl Tool {
 
     fn run(&self, name: &str, call: Call) -> Outcome<i32> {
         match name {
-            "help" => { if !self.draw(help_rows()) { say(HELP); } return Ok(0); }
+            "help" => { if !self.draw(help_rows()) { say(&HELP.replace("\n  delegate", &format!("\n  {}", me()))); } return Ok(0); }
             "version" => { say(&format!("delegate {}", env!("CARGO_PKG_VERSION"))); return Ok(0); }
             "" | "open" | "say" if self.asks => {
                 let open = if name == "open" && !call.words.is_empty() { self.client.ensure()?; Some(self.task(&call.words[0])?.id) } else { None };
@@ -513,7 +522,7 @@ impl Tool {
             rows.extend(files.iter().take(40).map(|f| line(format!("    {}", title(f)), FAINT)));
         }
         rows.push(blank());
-        rows.extend(row(vec![span("› ", HEAD), span(next_step(detail), FAINT)]).wrapped(self.width, "  "));
+        rows.extend(row(vec![span("› ", HEAD), span(named(&next_step(detail)), FAINT)]).wrapped(self.width, "  "));
         self.draw(rows);
     }
 
@@ -531,7 +540,7 @@ impl Tool {
         for question in &detail.questions { say(&format!("\n{}", clean(&question.prompt))); for option in &question.options { say(&format!("  - {}", one_line(&option.label))); } }
         if let Some(location) = &detail.location { say(&format!("\n{}", one_line(location))); }
         if !detail.changed_files.is_empty() { say("\nChanged files"); for path in detail.changed_files.iter().take(40) { say(&format!("  {}", one_line(path))); } }
-        say(&format!("\nNext: {}", next_step(detail)));
+        say(&format!("\nNext: {}", named(&next_step(detail))));
     }
 
     fn show_review(&self, review: &Review) {
@@ -611,11 +620,12 @@ fn settings_rows(lines: &[String], width: usize) -> Vec<Line> {
 
 /// The help text, with each command set apart from what it does.
 fn help_rows() -> Vec<Line> {
+    let me = me();
     let mut rows = vec![row(vec![span(" ◆ ", HEAD), span("Delegate", STRONG), span(format!("  {}", env!("CARGO_PKG_VERSION")), FAINT)])];
     rows.extend(HELP.lines().enumerate().map(|(n, text)| {
         let split = text.char_indices().nth(35).map_or(text.len(), |c| c.0);
         match text.strip_prefix("  delegate") {
-            Some(_) => row(vec![span("   delegate", FAINT), span(&text[10..split], STRONG), span(&text[split..], FAINT)]),
+            Some(_) => row(vec![span(format!("   {me}"), FAINT), span(&text[10..split], STRONG), span(&text[split..], FAINT)]),
             None if n == 0 => line(format!("   {text}"), PLAIN),
             None => line(format!(" {text}"), FAINT),
         }
@@ -640,6 +650,12 @@ fn next_step(detail: &Detail) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hints_use_the_installed_name() {
+        assert_eq!(renamed("delegate diff 1a, then delegate accept 1a. Run delegate settings.", "delegate-cli"), "delegate-cli diff 1a, then delegate-cli accept 1a. Run delegate-cli settings.");
+        assert_eq!(renamed("Ask delegate nicely", "delegate-cli"), "Ask delegate nicely");
+    }
 
     fn read(line: &str) -> std::result::Result<(String, Call), String> {
         parse(&line.split('|').map(Into::into).collect::<Vec<_>>()).map_err(|p| match p { Problem::Usage(m) | Problem::Failed(m) => m })

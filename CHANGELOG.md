@@ -1,3 +1,8 @@
+0.2.1
+
+- Hints and help use the name the program was installed under, such as `delegate-cli` next to the Mac app's `delegate`.
+- Waiting out a usage limit also follows the agent's own limit signal, not only its message.
+
 0.2.0
 
 - Installs with one line on macOS, Linux and Windows.

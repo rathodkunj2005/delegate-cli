@@ -32,7 +32,7 @@ Bare `delegate` opens the full screen: tasks by what they need, a message box, a
 
 When an agent's usage limit runs out, its task waits and continues by itself after the reset. `delegate settings limit switch` hands it to the other agent instead, `ask` stops.
 
-On an M-series Mac the first screen is drawn 13 ms after launch and a key shows up in 0.3 ms (medians of 15 runs, release build).
+On an M-series Mac `delegate ls` takes about 3 ms, start to finish (median of 30 runs, release build).
 
 ```sh
 delegate

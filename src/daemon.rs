@@ -453,17 +453,19 @@ impl Engine {
         Ok(if agent.is_some() { format!("{} is taking over.", kind.name()) } else { "Continuing in a new session.".into() })
     }
 
+    /// When the agent's limit resets, if the agent said that it is used up.
+    fn resets(&self, agent: Agent) -> Option<f64> {
+        let saved: serde_json::Value = serde_json::from_str(&self.setting(&format!("allowance.{}", agent.key()))?).ok()?;
+        saved["resets"].as_f64().filter(|_| saved["status"] == "rejected").map(|r| r - 978_307_200.0).filter(|r| *r > now())
+    }
+
     /// The agent ran into its usage limit. Does what the person set for that.
     fn after_limit(&mut self, id: Uuid, error: &str) {
         let Some(task) = self.tasks.get(&id).cloned() else { return };
         let how = self.setting("limit").unwrap_or_default();
         if how == "ask" { return; }
-        let resets = |agent: Agent| -> Option<f64> {
-            let saved: serde_json::Value = serde_json::from_str(&self.setting(&format!("allowance.{}", agent.key()))?).ok()?;
-            saved["resets"].as_f64().filter(|_| saved["status"] == "rejected").map(|r| r - 978_307_200.0).filter(|r| *r > now())
-        };
-        let known = resets(task.agent).or_else(|| error.rsplit('|').next()?.trim().parse::<f64>().ok().map(|r| r - 978_307_200.0).filter(|r| *r > now()));
-        let other = self.installs.iter().filter(|i| i.usable && i.agent != task.agent && resets(i.agent).is_none()).map(|i| i.agent).next();
+        let known = self.resets(task.agent).or_else(|| error.rsplit('|').next()?.trim().parse::<f64>().ok().map(|r| r - 978_307_200.0).filter(|r| *r > now()));
+        let other = self.installs.iter().filter(|i| i.usable && i.agent != task.agent && self.resets(i.agent).is_none()).map(|i| i.agent).next();
         // One change of hands per stretch of trouble, so two used-up agents cannot pass a task back and forth.
         if how == "switch" && task.waits == 0 && let Some(other) = other && self.continue_with(id, "", Some(other)).is_ok() {
             let _ = self.change(id, |t| t.waits = 1);
@@ -567,6 +569,12 @@ impl Engine {
 fn is_limit(error: &str) -> bool {
     let text = error.to_lowercase();
     !text.contains("spend") && (text.contains("usage limit") || (text.contains("hit your") && text.contains("limit")))
+}
+
+#[test]
+fn limits_are_told_from_other_failures() {
+    for text in ["You've hit your 5-hour limit · resets 4:50pm (America/Denver)", "You've hit your weekly limit · resets Jan 2", "You've hit your usage limit. Try again at 4:42 AM."] { assert!(is_limit(text), "{text}"); }
+    for text in ["You hit your spend cap set by the owner of your workspace.", "API Error: Can't reach the API server", "The file limit.rs is missing"] { assert!(!is_limit(text), "{text}"); }
 }
 
 const NO_PROJECT: &str = "That project is no longer in Delegate.";
@@ -953,7 +961,7 @@ impl Service {
         let mut engine = self.lock();
         // Given back together with the new state, so nobody sees a finished task that still refuses requests.
         engine.busy.remove(&id);
-        let limit = problem.as_ref().filter(|p| p.0 == Execution::Failed && is_limit(&p.1)).map(|p| p.1.clone());
+        let limit = problem.as_ref().filter(|p| p.0 == Execution::Failed && (is_limit(&p.1) || (engine.resets(task.agent).is_some() && !p.1.to_lowercase().contains("spend")))).map(|p| p.1.clone());
         if let (None, Some(report)) = (&problem, &report) {
             let title = match report.status { ReportStatus::Blocked => "The agent is blocked", ReportStatus::NeedsInput => "The agent has a question", ReportStatus::Complete if task.plan == Plan::Planning => "The plan is ready", ReportStatus::Complete => "Finished" };
             // Many agents say the same words twice, once as a message and once as their report.

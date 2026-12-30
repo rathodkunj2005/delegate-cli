@@ -61,6 +61,10 @@ jobs:
       - if: runner.os == 'Windows'
         shell: powershell
         run: |
-          gh api "repos/$env:GITHUB_REPOSITORY/contents/install.ps1?ref=$env:GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" | Out-String | iex
-          delegate version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Twice, with the background service running in between: the same line also updates.
+          foreach ($time in 1..2) {
+            gh api "repos/$env:GITHUB_REPOSITORY/contents/install.ps1?ref=$env:GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" | Out-String | iex
+            delegate ls
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          delegate shutdown
