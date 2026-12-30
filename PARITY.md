@@ -1,6 +1,6 @@
 # Parity with the Mac app's `delegate`
 
-254 rows: 243 done, 8 partial, 3 changed on purpose, 0 left. Counted on macOS with a scripted agent; real Claude Code has run once and Codex never. "Partial" is written but has no test of its own. "All features" may be claimed only when every row says done, or changed with Kunj's agreement.
+254 rows: 242 done, 9 partial, 3 changed on purpose, 0 left. Counted on macOS with a scripted agent; real Claude Code has run once and Codex never. "Partial" is written but has no test of its own. "All features" may be claimed only when every row says done, or changed with Kunj's agreement.
 
 Taken from the pinned commit `28a8871e62629a376f86d9153ec74c34ecd16199`. Status is `todo`, `partial`, `done` or `changed`. Mark a row done only with a test that would fail without it.
 
@@ -37,7 +37,7 @@ Taken from the pinned commit `28a8871e62629a376f86d9153ec74c34ecd16199`. Status 
 
 | Option | What it does | Status |
 |---|---|---|
-| -a, --agent | claude, codex; also ACP by its configured name | done |
+| -a, --agent | claude, codex; also ACP by its configured name | partial |
 | -m, --model | Model for a new task | partial |
 | --plan | Plan before editing | done |
 | --request-id | Same ID, same task | done |

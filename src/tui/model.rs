@@ -909,3 +909,23 @@ pub fn items_in(text: &str) -> Vec<String> {
         flat(l)
     }).filter(|l| !l.is_empty()).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeating_ends_when_the_agent_fails() {
+        let board = |execution: &str| -> Board { serde_json::from_value(serde_json::json!({ "appVersion": "1", "projects": [], "agents": [{ "kind": "claudeCode", "status": "", "usable": true }], "running": 0, "slots": 1, "access": "",
+            "tasks": [{ "id": Uuid::from_u128(1), "title": "T", "state": "review", "execution": execution, "isPlanning": false, "agent": "claudeCode", "updatedAt": 0.0 }] })).expect("board") };
+        let mut model = Model::new("/w".into(), "/h".into());
+        model.handle(Event::Board(Box::new(board("idle"))));
+        assert_eq!(model.repeat("1m go on", Uuid::from_u128(1)).len(), 1);
+        model.in_flight = None;
+        assert!(model.handle(Event::Tick).is_empty(), "sent before its time");
+        model.handle(Event::Board(Box::new(board("failed"))));
+        model.repeating.as_mut().expect("repeat").next = 0.0;
+        assert!(model.handle(Event::Tick).is_empty() && model.repeating.is_none());
+        assert!(model.toast.is_some_and(|t| t.error));
+    }
+}
