@@ -1,3 +1,8 @@
+0.2.2
+
+- A task no longer fails when the background service ended while the task's folder was being made.
+- MIT license.
+
 0.2.1
 
 - Hints and help use the name the program was installed under, such as `delegate-cli` next to the Mac app's `delegate`.

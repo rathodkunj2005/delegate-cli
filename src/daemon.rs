@@ -1025,13 +1025,15 @@ impl Service {
 
 fn prepare(root: &Path, task: &Record, project: Option<&Project>) -> Result<Workspace> {
     let name = format!("{}-{}", slug(&task.title), short_id(&task.id));
-    let folder = root.join("work").join(&name);
+    let mut folder = root.join("work").join(&name);
     let history = task_dir(root, task.id).join("history.git");
     let source = project.and_then(Project::folder).map(PathBuf::from);
     if let Some(source) = &source {
         if !source.is_dir() { return Err(format!("The folder {} is not available.", source.display())); }
         if Repo::toplevel(source).is_some() {
             let checkout = Repo::at(source);
+            // A folder is left when the service died while git was making it, and git may still be busy there.
+            if let Some(free) = (2..100).map(|n| folder.with_file_name(format!("{name}-{n}"))).find(|f| !f.exists()).filter(|_| folder.exists()) { folder = free; }
             let branch = checkout.add_worktree(&folder, &format!("delegate/{name}"))?;
             let repo = Repo::at(platform::resolve(&folder));
             let start = repo.snapshot()?.point;
@@ -1039,10 +1041,13 @@ fn prepare(root: &Path, task: &Record, project: Option<&Project>) -> Result<Work
             return Ok(Workspace { place: Place::Worktree, repo, source: Some(source.clone()), branch: Some(branch), start, end: None, edited: vec![] });
         }
     }
+    // No agent has worked in these yet: a task gets its workspace before its agent starts.
+    let clear = || for left in [&folder, &history] { let _ = std::fs::remove_dir_all(left); };
+    clear();
     let place = if source.is_some() { Place::Copy } else { Place::Scratch };
     let made = Repo::copy_folder(source.as_deref(), &folder, &history).and_then(|repo| Ok((repo.snapshot()?.point, repo)));
     // A half-made copy would block the next try.
-    let (start, repo) = made.inspect_err(|_| { let _ = std::fs::remove_dir_all(&folder); let _ = std::fs::remove_dir_all(&history); })?;
+    let (start, repo) = made.inspect_err(|_| clear())?;
     Ok(Workspace { place, repo, source, branch: None, start, end: None, edited: vec![] })
 }
 

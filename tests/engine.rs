@@ -126,7 +126,8 @@ fn a_change_is_reviewed_accepted_and_undone() {
 fn a_task_survives_its_service() {
     let w = World::git("crash");
     let id = w.begin("SAY before\nSLEEP 2500\nWRITE a.txt two\nSAY after", &[]);
-    wait_for("first words", || w.ok(&["logs", &id]).contains("before"));
+    // The request holds the word too.
+    wait_for("first words", || w.ok(&["logs", &id]).matches("before").count() == 2);
     let first = w.service();
     kill(first);
     wait_for("the service ends", || !alive(first));
@@ -418,4 +419,16 @@ fn changes_are_seen_while_working_and_committed_after_accepting() {
     assert!(w.run(&["commit", &id]).err.contains("already committed"));
     w.ok(&["undo", &id, "--yes"]);
     assert!(log().starts_with("Revert"));
+}
+
+#[test]
+fn a_half_made_folder_does_not_block_a_task() {
+    for w in [World::git("half"), { let w = World::new("half-copy"); w.ready(); w }] {
+        let id = w.ok(&["run", "-d", "WRITE a.txt two"]);
+        let left = w.root.join("data/work").join(format!("write-a-txt-two-{id}"));
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::write(left.join("half"), "").unwrap();
+        w.ok(&["allow", &id]);
+        assert_eq!(w.until(&id, "awaitingReview")["changedFiles"], serde_json::json!(["a.txt"]));
+    }
 }

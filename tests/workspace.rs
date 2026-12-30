@@ -123,7 +123,10 @@ fn shell(size: (usize, usize)) -> (Shell, Receiver<Event>, tempfile::TempDir) {
     let (post, events) = channel();
     let mut command = CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
     if cfg!(windows) { command.arg("/Q"); }
-    (Shell::start(command, folder.path().to_str().unwrap(), size, Inbox(post)).unwrap(), events, folder)
+    let shell = Shell::start(command, folder.path().to_str().unwrap(), size, Inbox(post)).unwrap();
+    // cmd.exe can drop what is typed before it is ready.
+    if cfg!(windows) { until("a prompt", || shows(&shell, ">")); }
+    (shell, events, folder)
 }
 fn shows(shell: &Shell, wanted: &str) -> bool { shell.view().lines.iter().any(|l| l.text().contains(wanted)) }
 fn until(what: &str, mut test: impl FnMut() -> bool) { let started = Instant::now(); while !test() { assert!(started.elapsed() < Duration::from_secs(20), "{what}"); std::thread::sleep(Duration::from_millis(20)); } }
