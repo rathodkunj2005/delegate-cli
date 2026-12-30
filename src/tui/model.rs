@@ -20,6 +20,10 @@ use uuid::Uuid;
 pub enum Purpose {
     /// With the words that were typed, to give back when it fails.
     Create(Uuid, String), Side(Uuid, String), Batch(Uuid), Message(Uuid, String), Review(Uuid), Accept(Uuid), Answer(Uuid), Command, QueueReview(Uuid), Revision(Uuid, String),
+    /// Reads a project's instructions to edit them.
+    Instructions(Uuid),
+    /// A new project, which becomes the current one.
+    Project(Uuid),
 }
 
 /// Work the screen asks the outside world to do.
@@ -27,13 +31,13 @@ pub enum Purpose {
 pub enum Effect {
     Send(Request, Purpose), Watch(Option<Uuid>), Copy(String), Save, Visit(Visit), Show(String),
     /// Opens the person's editor on the message being written, or on the instructions agents read.
-    EditMessage(String), EditInstructions(String),
+    EditMessage(String), EditInstructions(String), EditProject(Uuid, String),
     ChangeDirectory(String), Reload, Export { path: String, text: String }, Bell, Pause, Quit,
 }
 
 pub enum Event {
     Key(Key), Resize(usize, usize), Connecting(String), Lost(String), Board(Box<Board>), Detail(Box<Detail>), Feed(Uuid, Vec<Entry>), Gone(Uuid, String),
-    Reply(Reply, Purpose), Unconfirmed(NewTask, Purpose), Library(Box<Library>), Directory(String), Edited(String), Notice(String, bool),
+    Reply(Reply, Purpose), Unconfirmed(NewTask, Purpose), Library(Box<Library>), Directory(String), Edited(String), ProjectEdited(Uuid, String), Notice(String, bool),
     /// One small step of a movement on screen.
     Glide,
     /// The next frame of the opening.
@@ -67,7 +71,7 @@ impl Questions {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum List { Agent, SwitchAgent, Model, Effort, Access, Theme, Accent, Config, Status, Resume, History, Skills, Jump }
+pub enum List { Agent, SwitchAgent, Model, Effort, Access, Theme, Accent, Config, Status, Resume, History, Skills, Jump, Projects, ProjectActions, MoveTo }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item { pub id: String, pub label: String, pub help: String, /** Set for lists where several things can be on. */ pub on: Option<bool> }
@@ -105,6 +109,8 @@ pub fn scattered(typed: &str, name: &str) -> bool { let mut letters = name.chars
 pub enum Overlay {
     Help(usize), Info { title: String, lines: Vec<String>, scroll: usize }, Picker(Picker), Delete(Uuid),
     Review { id: Uuid, document: Box<Document>, scroll: usize }, Accept { id: Uuid, token: String, effects: Vec<String> }, Revision(Uuid, Editor),
+    /// Something that needs a yes first.
+    Confirm { question: String, lines: Vec<String>, yes: &'static str, request: Request },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +131,8 @@ impl Queue { pub fn current(&self) -> Uuid { self.ids[self.index] } }
 pub struct Model {
     pub width: usize, pub height: usize, pub directory: String, pub home: String,
     pub connection: Connection, pub board: Option<Board>, pub project: Option<Project>,
+    /// A project chosen by name. New tasks go there wherever this screen was opened.
+    pub pinned: Option<Uuid>,
     /// The task on screen, or None for the list.
     pub open: Option<Uuid>,
     pub detail: Option<Detail>, pub transcript: Transcript, pub editor: Editor, pub overlay: Option<Overlay>, pub toast: Option<Toast>,
@@ -140,6 +148,8 @@ pub struct Model {
     pub unseen: usize,
     /// The frame of the opening on screen, while it plays.
     pub intro: Option<usize>,
+    /// A project just made here, entered when the board first shows it.
+    arriving: Option<Uuid>,
     glide: i64, drafts: HashMap<Option<Uuid>, Editor>, history_index: Option<usize>, quit_armed: usize, answered: Option<String>, sent_answer: Option<Questions>,
     dismissed_approval: Option<Uuid>, dismissed_sharing: Option<String>, batch: Option<Batch>, unconfirmed: Vec<NewTask>, opened: f64,
 }
@@ -149,10 +159,10 @@ const BATCH_LIMIT: usize = 20;
 
 impl Model {
     pub fn new(directory: String, home: String) -> Model {
-        Model { width: 80, height: 24, directory, home, connection: Connection::Connecting("Connecting to Delegate…".into()), board: None, project: None, open: None, detail: None, transcript: Transcript::default(),
+        Model { width: 80, height: 24, directory, home, connection: Connection::Connecting("Connecting to Delegate…".into()), board: None, project: None, pinned: None, open: None, detail: None, transcript: Transcript::default(),
             editor: Editor::default(), overlay: None, toast: None, agent: None, models: HashMap::new(), efforts: HashMap::new(), access: None, plan_first: false, shows_all: false, library: Library::default(), search: String::new(),
             file_matches: vec![], shows_tools: false, scroll: 0, selection: None, menu_index: 0, question: None, in_flight: None, frame: 0, preferences: Preferences::default(), depth: Depth::Basic, terminal: String::new(), vim: Vim::default(),
-            repeating: None, brief: None, queue: None, previous_visit: None, first: None, unseen: 0, intro: None, glide: 0, drafts: HashMap::new(), history_index: None, quit_armed: 0, answered: None, sent_answer: None,
+            repeating: None, brief: None, queue: None, previous_visit: None, first: None, unseen: 0, intro: None, arriving: None, glide: 0, drafts: HashMap::new(), history_index: None, quit_armed: 0, answered: None, sent_answer: None,
             dismissed_approval: None, dismissed_sharing: None, batch: None, unconfirmed: vec![], opened: now() }
     }
 
@@ -286,12 +296,14 @@ impl Model {
             Event::Library(library) => self.library = *library,
             Event::Directory(path) => {
                 self.show(&format!("New tasks start in {}.", view::short(&path, &self.home)));
+                if self.pinned_project().is_some_and(|p| p.path != path) { self.pinned = None; }
                 self.directory = path;
                 self.selection = None;
                 self.find_project();
                 self.reselect();
             }
             Event::Edited(text) => self.editor.set(&text),
+            Event::ProjectEdited(id, text) => return self.start(Request::SaveProject { id, name: None, path: None, instructions: Some(text) }, Purpose::Command),
             Event::Notice(text, error) => if error { self.fail(&text) } else { self.show(&text) },
             Event::Intro => self.intro = self.intro.map(|f| f + 1).filter(|f| *f < super::intro::FRAMES),
             Event::Glide => {
@@ -312,7 +324,23 @@ impl Model {
         vec![]
     }
 
-    fn find_project(&mut self) { self.project = self.board.as_ref().and_then(|b| crate::daemon::containing(&crate::platform::resolve(Path::new(&self.directory)), &b.projects)).cloned(); }
+    fn pinned_project(&self) -> Option<&Project> { self.board.as_ref()?.projects.iter().find(|p| Some(p.id) == self.pinned) }
+    /// Goes to a project's tasks, and to its folder when it has one.
+    pub fn enter(&mut self, id: Uuid) -> Effects {
+        let Some(project) = self.board.as_ref().and_then(|b| b.projects.iter().find(|p| p.id == id)).cloned() else { self.show("That project is no longer in Delegate."); return vec![] };
+        (self.shows_all, self.search, self.pinned) = (false, String::new(), Some(id));
+        let mut effects = self.go(None);
+        self.find_project();
+        self.selection = None;
+        self.reselect();
+        match project.folder().filter(|f| *f != self.directory) { Some(folder) => effects.push(Effect::ChangeDirectory(folder.into())), None => self.show(&format!("New tasks go to {}.", project.name)) }
+        effects
+    }
+
+    fn find_project(&mut self) {
+        if self.board.is_some() && self.pinned_project().is_none() { self.pinned = None; }
+        if let Some(project) = self.pinned_project().cloned() { self.project = Some(project); return; }
+        self.project = self.board.as_ref().and_then(|b| crate::daemon::containing(&crate::platform::resolve(Path::new(&self.directory)), &b.projects)).cloned(); }
     fn reselect(&mut self) {
         let visible: Vec<Uuid> = self.visible().iter().map(|t| t.id).collect();
         if self.selection.is_none_or(|s| !visible.contains(&s)) { self.selection = visible.first().copied(); }
@@ -333,6 +361,7 @@ impl Model {
         if self.agent.is_none() { self.agent = self.usable().first().copied(); }
         self.reselect();
         let mut effects = if self.preferences.bell && !is_first && finished { vec![Effect::Bell] } else { vec![] };
+        if let Some(id) = self.arriving.filter(|id| self.board.as_ref().is_some_and(|b| b.projects.iter().any(|p| p.id == *id))) { self.arriving = None; if self.open.is_none() { effects.extend(self.enter(id)); } }
         if self.open.is_none() && !self.is_looking() && let Some(text) = self.first.take() {
             effects.extend(self.send(&text, &text, None, None));
             if self.in_flight.is_none() { self.editor.set(&text); }
@@ -397,6 +426,9 @@ impl Model {
                 if self.open.is_none() && self.editor.is_empty() { return self.go(Some(id)); }
             }
             (Purpose::Side(_, said), Reply::Done { message }) => self.show(if message.is_empty() { &said } else { &message }),
+            (Purpose::Instructions(id), Reply::Text { mut lines, .. }) => return vec![Effect::EditProject(id, lines.pop().unwrap_or_default())],
+            // The next board brings it, so it is only remembered here.
+            (Purpose::Project(id), Reply::Done { message }) => { self.show(&message); let effects = self.go(None); (self.arriving, self.shows_all) = (Some(id), false); return effects; }
             (Purpose::Command, Reply::Done { message }) if self.open.is_some() && message.starts_with("Deleted.") => { self.show(&message); return self.go(None); }
             (_, Reply::Text { title, lines }) => self.overlay = Some(Overlay::Info { title, lines, scroll: 0 }),
             (_, Reply::Done { message }) if !message.is_empty() => self.show(&message),
@@ -626,6 +658,10 @@ impl Model {
                 if let Some(scroll) = turned(scroll, last) { self.overlay = Some(Overlay::Info { title, lines, scroll }); }
             }
             Overlay::Picker(picker) => return self.picker_key(key, picker),
+            Overlay::Confirm { question, lines, yes, request } => {
+                if is("y") { return self.start(request, Purpose::Command); }
+                if !is("n") && key != Key::Escape { self.overlay = Some(Overlay::Confirm { question, lines, yes, request }); }
+            }
             Overlay::Delete(id) => {
                 if is("y") { return self.start(Request::Delete { id }, Purpose::Command); }
                 if !is("n") && key != Key::Escape { self.overlay = Some(Overlay::Delete(id)); }
@@ -790,7 +826,7 @@ impl Model {
     }
 
     pub fn new_task(&self, prompt: &str, agent: Agent) -> NewTask {
-        NewTask { own_computer: None, id: Uuid::new_v4(), prompt: prompt.into(), agent, model: self.models.get(&agent).cloned(), directory: Some(self.directory.clone()), project_id: None, plan_first: self.plan_first, title: None, effort: self.efforts.get(&agent).cloned(), access: self.access }
+        NewTask { own_computer: None, id: Uuid::new_v4(), prompt: prompt.into(), agent, model: self.models.get(&agent).cloned(), directory: Some(self.directory.clone()), project_id: self.pinned, plan_first: self.plan_first, title: None, effort: self.efforts.get(&agent).cloned(), access: self.access }
     }
 
     /// Says why an agent cannot plan. A plan that was asked for is never dropped quietly, because the task would start editing.

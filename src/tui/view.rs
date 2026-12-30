@@ -96,7 +96,11 @@ pub fn task_row(task: &Task, lead: Span, spinner: &'static str, selected: bool, 
 fn folder(model: &Model) -> String {
     if !model.search.is_empty() { return format!("Tasks matching “{}” · esc to clear", title(&model.search)); }
     if model.shows_all { return "All projects".into(); }
-    short(model.project.as_ref().map_or(&model.directory, |p| &p.path), &model.home)
+    match &model.project {
+        // The name is said only when the folder does not already say it.
+        Some(p) => match p.folder() { Some(f) if f.rsplit(['/', '\\']).next() == Some(p.name.as_str()) => title(&short(f, &model.home)), Some(f) => format!("{}  {}", title(&p.name), title(&short(f, &model.home))), None => title(&p.name) },
+        None => title(&short(&model.directory, &model.home)),
+    }
 }
 
 /// Puts a dim dot between facts.
@@ -290,6 +294,10 @@ fn bottom(model: &Model) -> (Vec<Line>, Option<(usize, usize)>) {
             let effects = if effects.is_empty() { vec!["Mark this task done".to_string()] } else { effects.clone() };
             let rows = std::iter::once(line("Accept this change?", STRONG)).chain(effects.iter().map(|e| line(format!("• {}", title(e)), PLAIN))).collect();
             return (panel(width, paragraphs(rows, width), "y accept · n cancel"), None);
+        }
+        Some(Overlay::Confirm { question, lines, yes, .. }) => {
+            let rows = std::iter::once(line(title(question), STRONG)).chain(lines.iter().map(|l| line(format!("• {}", title(l)), PLAIN))).collect();
+            return (panel(width, paragraphs(rows, width), &format!("y {yes} · n cancel")), None);
         }
         Some(Overlay::Delete(_)) => return (panel(width, paragraphs(vec![line("Delete this task and its transcript?", STRONG), line("This cannot be undone. A folder with uncommitted work and its branch stay where they are.", FAINT)], width), "y delete · n cancel"), None),
         _ => {}

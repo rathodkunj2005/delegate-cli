@@ -406,3 +406,38 @@ fn the_opening_plays_once_and_never_holds_up_typing() {
     model.begin_intro();
     assert!(model.intro.is_none());
 }
+
+#[test]
+fn a_project_can_be_entered_made_and_left() {
+    let mut model = screen(100, 30, vec![task(1, "Ship", "todo", "idle", Some(1)), task(2, "Serve", "todo", "idle", Some(2))]);
+    let mut new = board(vec![task(1, "Ship", "todo", "idle", Some(1)), task(3, "Think", "todo", "idle", Some(3))]);
+    new.projects.push(Project { id: Uuid::from_u128(3), name: "Ideas".into(), path: String::new() });
+    model.handle(Event::Board(Box::new(new.clone())));
+    model.run("projects", "");
+    assert!(render(&mut model).text().contains("no folder"));
+    typed(&mut model, "ideas");
+    press(&mut model, Key::Enter);
+    let text = render(&mut model).text();
+    assert!(text.contains("◆ Delegate  Ideas") && text.contains("Think") && !text.contains("Ship"), "{text}");
+    typed(&mut model, "write a poem");
+    let effects = press(&mut model, Key::Enter);
+    assert!(matches!(sent(&effects), Request::Create { new } if new.project_id == Some(Uuid::from_u128(3))));
+    model.in_flight = None;
+    // Moving to a folder leaves the chosen project.
+    model.handle(Event::Directory("/home/me/site".into()));
+    assert_eq!((model.pinned, model.project.as_ref().map(|p| p.name.as_str())), (None, Some("site")));
+
+    let effects = model.run("project", "new Big plan ~/plan");
+    let Request::SaveProject { id, name, path, .. } = sent(&effects) else { panic!("{effects:?}") };
+    assert_eq!((name.as_deref(), path.as_deref()), (Some("Big plan"), Some("/home/me/plan")));
+    let id = *id;
+    model.handle(Event::Reply(Reply::Done { message: "Added.".into() }, Purpose::Project(id)));
+    new.projects.push(Project { id, name: "Big plan".into(), path: "/home/me/plan".into() });
+    let effects = model.handle(Event::Board(Box::new(new)));
+    assert!(effects.contains(&Effect::ChangeDirectory("/home/me/plan".into())) && model.pinned == Some(id));
+
+    model.run("project", "remove");
+    assert!(press(&mut model, Key::Enter).is_empty(), "only y removes");
+    let effects = press(&mut model, Key::Text("y".into()));
+    assert!(matches!(sent(&effects), Request::RemoveProject { id: gone } if *gone == id));
+}

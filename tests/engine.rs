@@ -309,3 +309,57 @@ fn the_screen_can_change_a_task() {
     assert!(client.change(&Request::Delete { id: long }, 30).unwrap().starts_with("Deleted."));
     assert!(client.detail(long).is_err());
 }
+
+#[test]
+fn projects_hold_tasks_instructions_and_notes() {
+    let w = World::git("projects");
+    // Two without a folder can stand side by side, and neither catches work from a folder.
+    for name in ["Ideas", "Errands"] { w.ok(&["project", "new", name]); }
+    let first = w.finished("SAY hello");
+    assert_eq!(w.show(&first)["task"]["project"], "project");
+    w.ok(&["project", "instructions", "Ideas", "SAY be kind"]);
+    let id = w.ok(&["run", "-d", "-p", "ideas", "WRITE note.txt x"]);
+    w.until(&id, "awaitingReview");
+    let shown = w.show(&id);
+    assert_eq!(shown["task"]["project"], "Ideas");
+    assert!(!w.project.join("note.txt").exists() && Path::new(shown["workspace"].as_str().unwrap()).join("note.txt").exists());
+    let said = |id: &str, text: &str| w.ok(&["logs", id]).lines().filter(|l| l.trim() == text).count();
+    assert_eq!(said(&id, "be kind"), 1);
+
+    // A session hears them again only when they changed.
+    let again = |id: &str| { let before = said(id, "more"); w.ok(&["send", id, "SAY more"]); wait_for("next turn", || said(id, "more") > before && w.show(id)["task"]["execution"] == "awaitingReview"); };
+    again(&id);
+    assert_eq!((said(&id, "be kind"), said(&id, "more")), (1, 1));
+    w.ok(&["project", "instructions", "Ideas", "SAY be brief"]);
+    again(&id);
+    assert_eq!((said(&id, "be kind"), said(&id, "be brief")), (1, 1));
+
+    // What cannot be saved is refused in words.
+    let refused = |args: &[&str], why: &str| { let ran = w.run(args); assert!(ran.code != 0 && ran.err.contains(why), "{args:?}: {}{}", ran.out, ran.err); };
+    let folder = w.project.to_str().unwrap();
+    refused(&["project", "new", "Copy", folder], "already uses this folder");
+    refused(&["project", "new", "Gone", "nowhere"], "not available");
+    refused(&["project", "new", "Home", w.root.join("home").to_str().unwrap()], "home folder");
+    refused(&["project", "new", &"x".repeat(121)], "120 characters");
+    refused(&["project", "instructions", "Ideas", &"x".repeat(4_001)], "1 character too long");
+    std::fs::create_dir(w.project.join("part")).unwrap();
+    refused(&["project", "new", "Part", "part"], "part of the git project");
+    w.ok(&["project", "new", "ideas"]);
+    refused(&["run", "-p", "Ideas", "x y"], "2 projects are called");
+
+    // Moving and removing leave files and tasks alone, but not while an agent works there.
+    let slow = w.begin("SLEEP 3000", &[]);
+    refused(&["project", "move", &slow, "Errands"], "Stop the agent");
+    refused(&["project", "remove", "project", "--yes"], "Stop the agents");
+    w.until(&slow, "awaitingReview");
+    w.ok(&["project", "move", &first, "Errands"]);
+    assert_eq!(w.show(&first)["task"]["project"], "Errands");
+    assert_eq!(w.run(&["project", "remove", "Errands"]).code, 64);
+    assert!(w.ok(&["project", "remove", "Errands", "--yes"]).contains("1 task kept"));
+    assert!(w.show(&first)["task"]["project"].is_null() && w.project.join("a.txt").exists());
+    w.ok(&["project", "remove", "project", "--yes"]);
+    let back = w.finished("SAY back");
+    assert_eq!(w.show(&back)["task"]["project"], "project", "a new task in the folder adds it again");
+    let listed = w.json(&["projects", "--json"]);
+    assert!(listed.as_array().unwrap().iter().any(|p| p["name"] == "Ideas" && p["path"].is_null()));
+}

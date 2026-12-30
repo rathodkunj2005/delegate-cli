@@ -35,6 +35,11 @@ const HELP: &str = "delegate hands work to Claude Code and Codex, and keeps it g
   delegate archive <task>          Archive
   delegate allow <task>            Answer yes to what a task is waiting for. deny answers no
   delegate remember \"…\"            Tell every later task in this project
+  delegate projects                Every project, with what waits in it
+  delegate project new <name> [folder]          Add one. The folder is optional
+  delegate project instructions <name> [\"…\"]   Show or set what every agent there is told. - reads stdin
+  delegate project rename <name> <new name>     Also: folder <name> <path>, remove <name>
+  delegate project move <task> <name>|none      Put a task in another project
   delegate usage                   How much of each limit is used
   delegate agents                  Which agents are ready
   delegate settings [name] [value] See or change settings
@@ -42,6 +47,7 @@ const HELP: &str = "delegate hands work to Claude Code and Codex, and keeps it g
   delegate shutdown                Close the background service. Agents keep working
 
   -a, --agent claude|codex    -m, --model <name>    --plan           Plan before editing
+  -p, --project <name>        Work in that project instead of this folder
   -d, --detach                --json                --request-id     Same ID, same task
   -y, --yes with --review-token <token>             Accept the review you read
 
@@ -50,7 +56,7 @@ Exit codes: 0 done or ready for review, 1 failed, 2 needs you, 64 wrong use.";
 #[derive(Debug, Default, PartialEq)]
 struct Call {
     words: Vec<String>, agent: Option<Agent>, model: Option<String>, plan: bool, request: Option<Uuid>, json: bool, detach: bool,
-    follow: bool, all: bool, yes: bool, token: Option<String>, force: bool,
+    follow: bool, all: bool, yes: bool, token: Option<String>, force: bool, project: Option<String>,
 }
 
 #[derive(Debug)]
@@ -61,15 +67,16 @@ fn usage<T>(message: impl Into<String>) -> Outcome<T> { Err(Problem::Usage(messa
 
 /// Each command, the options it takes, and how few and how many words follow it.
 const COMMANDS: &[(&str, &[&str], usize, usize)] = &[
-    ("run", &["agent", "model", "plan", "request-id", "json", "detach"], 1, 1),
-    ("ls", &["json", "all"], 0, 0), ("show", &["json"], 1, 1), ("logs", &["follow"], 1, 1), ("send", &[], 2, 2), ("diff", &["json"], 1, 1),
+    ("run", &["agent", "model", "plan", "request-id", "json", "detach", "project"], 1, 1),
+    ("projects", &["json"], 0, 0), ("project", &["yes"], 2, 4),
+    ("ls", &["json", "all", "project"], 0, 0), ("show", &["json"], 1, 1), ("logs", &["follow"], 1, 1), ("send", &[], 2, 2), ("diff", &["json"], 1, 1),
     ("accept", &["yes", "review-token"], 1, 1), ("check", &["agent"], 1, 1), ("switch", &[], 2, 3), ("fresh", &[], 1, 2), ("attach", &[], 2, 51),
     ("undo", &["yes"], 1, 1), ("start", &[], 1, 1), ("stop", &[], 1, 1), ("archive", &[], 1, 1), ("allow", &[], 1, 1), ("deny", &[], 1, 1), ("remember", &[], 1, 1),
-    ("usage", &["json"], 0, 0), ("open", &["agent", "model", "plan"], 0, 1), ("agents", &["json"], 0, 0), ("settings", &[], 0, 2), ("install", &["force"], 0, 0), ("shutdown", &[], 0, 0), ("help", &[], 0, 0), ("version", &[], 0, 0),
+    ("usage", &["json"], 0, 0), ("open", &["agent", "model", "plan", "project"], 0, 1), ("agents", &["json"], 0, 0), ("settings", &[], 0, 2), ("install", &["force"], 0, 0), ("shutdown", &[], 0, 0), ("help", &[], 0, 0), ("version", &[], 0, 0),
 ];
 
 /// Options that also make sense for the full screen.
-const SCREEN: [&str; 3] = ["agent", "model", "plan"];
+const SCREEN: [&str; 4] = ["agent", "model", "plan", "project"];
 
 fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
     let (mut call, mut seen) = (Call::default(), Vec::new());
@@ -85,6 +92,7 @@ fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
             "-v" | "--version" => return Ok(("version".into(), Call::default())),
             "-a" | "--agent" => { let v = value()?; call.agent = Some(Agent::parse(&v).ok_or(Problem::Usage(format!("There is no agent “{v}”. Use claude or codex.")))?); "agent" }
             "-m" | "--model" => { call.model = Some(value()?); "model" }
+            "-p" | "--project" => { call.project = Some(value()?); "project" }
             "--request-id" => { let v = value()?; call.request = Some(Uuid::parse_str(&v).map_err(|_| Problem::Usage("--request-id needs a UUID.".into()))?); "request-id" }
             "--review-token" => { call.token = Some(value()?); "review-token" }
             "--plan" => { call.plan = true; "plan" }
@@ -96,7 +104,7 @@ fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
             "--force" => { call.force = true; "force" }
             _ => return usage(format!("There is no option {name}. Run delegate help.")),
         };
-        if inline.is_some() && !["agent", "model", "request-id", "review-token"].contains(&option) { return usage(format!("{name} takes no value.")); }
+        if inline.is_some() && !["agent", "model", "request-id", "review-token", "project"].contains(&option) { return usage(format!("{name} takes no value.")); }
         seen.push((option, name.to_string()));
     }
     // Words after "--" are never a command.
@@ -220,7 +228,8 @@ impl Tool {
             "" | "open" | "say" if self.asks => {
                 let open = if name == "open" && !call.words.is_empty() { self.client.ensure()?; Some(self.task(&call.words[0])?.id) } else { None };
                 let prompt = if name == "say" { call.words.first().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()) } else { None };
-                app::run(self.folder()?.to_string_lossy().into_owned(), app::Start { prompt, agent: call.agent, model: call.model, access: None, plan: call.plan, open })?;
+                let project = match &call.project { Some(name) => { self.client.ensure()?; Some(self.project(name)?) } None => None };
+                app::run(self.folder()?.to_string_lossy().into_owned(), app::Start { prompt, agent: call.agent, model: call.model, access: None, plan: call.plan, open, project })?;
                 return Ok(0);
             }
             "" | "open" => return usage("The interactive screen needs a terminal. Use delegate run, ls or show in scripts."),
@@ -243,6 +252,8 @@ impl Tool {
         match name {
             "run" => self.start(prompt, call),
             "ls" => self.list(call),
+            "projects" => self.projects(call.json),
+            "project" => self.edit_project(&words, call.yes),
             "show" => { let detail = self.client.detail(self.task(&words[0])?.id)?; if call.json { print_json(&detail)?; } else { self.show(&detail, false); } Ok(0) }
             "logs" => {
                 let task = self.task(&words[0])?;
@@ -293,7 +304,7 @@ impl Tool {
             "stop" => self.change(Request::Stop { id: self.task(&words[0])?.id }, 30),
             "archive" => self.change(Request::Archive { id: self.task(&words[0])?.id }, 30),
             "allow" | "deny" => self.decide(&self.task(&words[0])?, name == "allow"),
-            "remember" => self.change(Request::Remember { text: words[0].clone(), directory: Some(self.folder()?.to_string_lossy().into_owned()) }, 30),
+            "remember" => self.change(Request::Remember { text: words[0].clone(), directory: Some(self.folder()?.to_string_lossy().into_owned()), project_id: None }, 30),
             "usage" => { let (_, lines) = self.client.text(&Request::Usage {})?; if call.json { print_json(&lines)?; } else { self.facts("Usage", &lines); } Ok(0) }
             "agents" => {
                 let agents = self.agents()?;
@@ -320,7 +331,8 @@ impl Tool {
     fn start(&self, prompt: String, call: Call) -> Outcome<i32> {
         let agent = match call.agent { Some(agent) => agent, None => self.agents()?.iter().find(|a| a.usable).map(|a| a.kind).ok_or("No agent is signed in. Run claude or codex once to sign in, then try again.".to_string())? };
         let id = call.request.unwrap_or_else(Uuid::new_v4);
-        let new = NewTask { own_computer: None, id, prompt, agent, model: call.model, directory: Some(self.folder()?.to_string_lossy().into_owned()), project_id: None, plan_first: call.plan, title: None, effort: None, access: None };
+        let project_id = match &call.project { Some(name) => Some(self.project(name)?.id), None => None };
+        let new = NewTask { own_computer: None, id, prompt, agent, model: call.model, directory: Some(self.folder()?.to_string_lossy().into_owned()), project_id, plan_first: call.plan, title: None, effort: None, access: None };
         if let Reply::Failed { message } = self.client.deliver(&Request::Create { new })? { return Err(message.into()); }
         let short = short_id(&id);
         if call.detach {
@@ -380,11 +392,12 @@ impl Tool {
 
     fn list(&self, call: Call) -> Outcome<i32> {
         let board = self.client.board()?;
-        let project = containing(&platform::resolve(&self.folder()?), &board.projects).map(|p| p.id);
+        let named = match &call.project { Some(name) => Some(self.project(name)?), None => None };
+        let project = named.as_ref().or(containing(&platform::resolve(&self.folder()?), &board.projects)).map(|p| p.id);
         let tasks: Vec<&Task> = board.tasks.iter().filter(|t| call.all || t.project_id == project).collect();
         if call.json { print_json(&tasks)?; return Ok(0); }
         if self.paint.is_some() && !tasks.is_empty() {
-            let place = if call.all { "All projects".into() } else { view::short(&self.folder()?.to_string_lossy(), &platform::home().to_string_lossy()) };
+            let place = if call.all { "All projects".into() } else if let Some(p) = &named { title(&p.name) } else { view::short(&self.folder()?.to_string_lossy(), &platform::home().to_string_lossy()) };
             self.draw([row(vec![span(" ◆ ", HEAD), span("Delegate", STRONG), span(format!("  {place}"), FAINT)])]);
             for (group, _) in view::GROUPS {
                 let members: Vec<&&Task> = tasks.iter().filter(|t| t.group() == group).collect();
@@ -400,8 +413,71 @@ impl Tool {
                 say(&format!("{}  {}  {place}{} · {}", task.short(), one_line(&task.title), task.agent.map_or("Personal", Agent::name), task.status()));
             }
         }
-        if tasks.is_empty() { say(if call.all { "No tasks yet." } else { "No tasks in this folder. Use --all to see every project." }); }
+        if tasks.is_empty() { say(if call.all { "No tasks yet." } else if named.is_some() { "No tasks in this project." } else { "No tasks in this folder. Use --all to see every project." }); }
         Ok(0)
+    }
+
+    fn project(&self, name: &str) -> Outcome<Project> {
+        let wanted = name.trim().to_lowercase();
+        let path = std::path::absolute(self.folder()?.join(name)).map(|p| platform::resolve(&p)).unwrap_or_default();
+        let all = self.client.board()?.projects;
+        let by = |test: &dyn Fn(&Project) -> bool| all.iter().filter(|p| test(p)).cloned().collect::<Vec<_>>();
+        let id = |p: &Project| p.id.to_string();
+        let mut found = by(&|p| p.name.to_lowercase() == wanted);
+        if found.is_empty() { found = by(&|p| (wanted.len() >= 4 && id(p).starts_with(&wanted)) || p.folder().is_some_and(|f| platform::resolve(Path::new(f)) == path)); }
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => Err(Problem::Failed(format!("There is no project “{name}”. Run delegate projects."))),
+            n => Err(Problem::Failed(format!("{n} projects are called “{name}”. Use the id or the folder of one: {}.", found.iter().map(|p| format!("{} {}", short_id(&p.id), p.path)).collect::<Vec<_>>().join(", ")))),
+        }
+    }
+
+    fn projects(&self, json: bool) -> Outcome<i32> {
+        let board = self.client.board()?;
+        let count = |p: &Project, group: Group| board.tasks.iter().filter(|t| t.project_id == Some(p.id) && t.group() == group).count();
+        if json {
+            print_json(board.projects.iter().map(|p| serde_json::json!({ "id": id::text(&p.id), "name": p.name, "path": p.folder(), "folderMissing": p.folder().is_some_and(|f| !Path::new(f).is_dir()),
+                "needsYou": count(p, Group::NeedsYou), "working": count(p, Group::Working), "review": count(p, Group::Review), "tasks": board.tasks.iter().filter(|t| t.project_id == Some(p.id)).count() })).collect::<Vec<_>>())?;
+            return Ok(0);
+        }
+        let home = platform::home().to_string_lossy().into_owned();
+        let facts = |p: &Project| {
+            let place = p.folder().map_or("No folder".into(), |f| format!("{}{}", view::short(f, &home), if Path::new(f).is_dir() { "" } else { " (missing)" }));
+            [(Group::NeedsYou, "need you"), (Group::Working, "running"), (Group::Review, "to review")].iter().filter_map(|(g, said)| Some(count(p, *g)).filter(|n| *n > 0).map(|n| format!("{n} {said}"))).chain([place]).collect::<Vec<_>>().join(" · ")
+        };
+        if board.projects.is_empty() { say("No projects yet. Starting a task in a folder adds one, and so does delegate project new."); return Ok(0); }
+        if !self.draw(board.projects.iter().map(|p| row(vec![span(" ◆ ", HEAD), span(pad(&title(&p.name), 24), STRONG), span(format!("  {}", title(&facts(p))), FAINT)]))) {
+            for p in &board.projects { say(&format!("{}  {}  {}", short_id(&p.id), one_line(&p.name), one_line(&facts(p)))); }
+        }
+        Ok(0)
+    }
+
+    fn edit_project(&self, words: &[String], yes: bool) -> Outcome<i32> {
+        let (what, name, rest) = (words[0].as_str(), &words[1], &words[2..]);
+        let folder = |path: &str| -> Outcome<String> { Ok(std::path::absolute(self.folder()?.join(path)).map_err(|e| e.to_string())?.to_string_lossy().into_owned()) };
+        let save = |id: Uuid, name: Option<String>, path: Option<String>, instructions: Option<String>| self.change(Request::SaveProject { id, name, path, instructions }, 30);
+        match (what, rest) {
+            ("new", []) => save(Uuid::new_v4(), Some(name.clone()), None, None),
+            ("new", [path]) => save(Uuid::new_v4(), Some(name.clone()), Some(folder(path)?), None),
+            ("rename", [new]) => save(self.project(name)?.id, Some(new.clone()), None, None),
+            ("folder", [path]) => save(self.project(name)?.id, None, Some(folder(path)?), None),
+            ("instructions", []) => {
+                let (_, lines) = self.client.text(&Request::Project { id: self.project(name)?.id })?;
+                say(&lines.get(1).filter(|l| !l.is_empty()).map_or("No instructions yet.".into(), |l| clean(l)));
+                Ok(0)
+            }
+            ("instructions", [text]) => { let text = if text == "-" { read_prompt()? } else { text.clone() }; save(self.project(name)?.id, None, None, Some(text)) }
+            ("move", [project]) => { let id = self.task(name)?.id; let project_id = if project == "none" { None } else { Some(self.project(project)?.id) }; self.change(Request::MoveTask { id, project_id }, 30) }
+            ("remove", []) => {
+                let project = self.project(name)?;
+                if !yes {
+                    if !self.asks { return usage("This removes the project's name, notes and instructions, not its files or tasks. Add --yes to confirm."); }
+                    if !self.ask(&format!("Remove {} with its notes and instructions? Its files and tasks stay.", one_line(&project.name))) { say("Nothing was removed."); return Ok(2); }
+                }
+                self.change(Request::RemoveProject { id: project.id }, 30)
+            }
+            _ => usage("Use: delegate project new|rename|folder|instructions|move|remove. Run delegate help."),
+        }
     }
 
     /// Lines such as “name: fact”, as a table in a terminal.

@@ -81,12 +81,14 @@ impl Model {
                 let prompt = format!("Goal: {argument}\n\nKeep working until this is true. Check it yourself before you finish, by running something or reading the result, and show what proves it. If it cannot be reached, stop and say exactly what is in the way.");
                 return self.send(&prompt, &format!("/goal {argument}"), Some(format!("Goal: {argument}")), None);
             }
+            "projects" => return self.pick(List::Projects, argument),
+            "project" => return self.change_project(argument),
             "remember" if argument.len() > MAXIMUM_MEMORY => return self.needs(name, argument, "Keep it to a few sentences."),
-            "remember" => return self.start(Request::Remember { text: argument.into(), directory: Some(self.directory.clone()) }, Purpose::Command),
+            "remember" => return self.start(Request::Remember { text: argument.into(), directory: Some(self.directory.clone()), project_id: self.task().map_or(self.pinned, |t| t.project_id) }, Purpose::Command),
             "memory" => return vec![Effect::EditInstructions(self.library.root.clone().unwrap_or_else(|| self.directory.clone()))],
             "reload" => { self.show("Reading skills, saved prompts and file names…"); return vec![Effect::Reload]; }
             "cd" => return vec![Effect::ChangeDirectory(self.full(split(argument).first().map_or(argument, String::as_str)))],
-            "pwd" => self.show(&format!("{}{}", self.directory, self.project.as_ref().map(|p| format!(" · project {}", p.name)).unwrap_or_default())),
+            "pwd" => self.show(&format!("{}{}", self.directory, self.project.as_ref().map(|p| format!(" · project {}", title(&p.name))).unwrap_or_default())),
             "mention" => { self.editor.insert("@"); self.file_matches = self.library.matching(""); }
             "both" => {
                 let usable = self.usable();
@@ -167,6 +169,7 @@ impl Model {
                 match agent { Some(agent) => Request::Check { id, new_id: Uuid::new_v4(), agent }, None => { self.no_agent(); return vec![]; } }
             }
             "attach" => Request::Attach { id, paths: split(argument).iter().map(|p| self.full(p)).collect() },
+            "move" => return self.move_task(argument),
             "copy" => return self.copy(argument),
             "recap" => { let (heading, lines) = (self.task().map_or("Recap".into(), |t| title(&t.title)), self.recap()); self.info(&heading, lines); return vec![]; }
             "export" => {
@@ -187,6 +190,58 @@ impl Model {
             _ => return vec![],
         };
         self.start(request, Purpose::Command)
+    }
+
+    /// The project of the open task, or the one the list is showing.
+    fn here(&self) -> Option<Project> {
+        match self.task() { Some(task) => self.board.as_ref()?.projects.iter().find(|p| Some(p.id) == task.project_id).cloned(), None => self.project.clone() }
+    }
+
+    fn change_project(&mut self, argument: &str) -> Effects {
+        let (what, rest) = argument.split_once(char::is_whitespace).map_or((argument, ""), |(a, b)| (a, b.trim()));
+        if what == "new" {
+            let mut words = split(rest);
+            if words.is_empty() { return self.needs("project", "new", "Name it, and add its folder if it has one."); }
+            // A last word that is written like a path is the folder.
+            let folder = words.last().filter(|w| w.starts_with(['~', '.']) || w.contains(['/', '\\'])).map(|w| self.full(w));
+            if folder.is_some() { words.pop(); }
+            let id = Uuid::new_v4();
+            return self.start(Request::SaveProject { id, name: Some(words.join(" ")).filter(|n| !n.is_empty()), path: folder, instructions: None }, Purpose::Project(id));
+        }
+        let Some(project) = self.here() else { self.fail("There is no project here yet. /project new <name> [folder] makes one."); return vec![] };
+        let id = project.id;
+        let save = |name: Option<String>, path: Option<String>| Request::SaveProject { id, name, path, instructions: None };
+        match what {
+            "" => self.pick(List::ProjectActions, ""),
+            "rename" if !rest.is_empty() => self.start(save(Some(rest.into()), None), Purpose::Command),
+            "folder" if !rest.is_empty() => { let path = self.full(split(rest).first().map_or(rest, String::as_str)); self.start(save(None, Some(path)), Purpose::Command) }
+            "rename" | "folder" => self.needs("project", what, if what == "rename" { "Say the new name." } else { "Say which folder it uses now." }),
+            "instructions" => self.start(Request::Project { id }, Purpose::Instructions(id)),
+            "remove" => {
+                self.overlay = Some(Overlay::Confirm { question: format!("Remove {} from Delegate?", project.name), yes: "remove", request: Request::RemoveProject { id },
+                    lines: vec!["Its notes and instructions are forgotten.".into(), "Its tasks stay, without a project. No files are touched.".into()] });
+                vec![]
+            }
+            _ => { self.editor.set(&format!("/project {argument}")); self.fail("Use new, rename, folder, instructions or remove."); vec![] }
+        }
+    }
+
+    fn move_task(&mut self, name: &str) -> Effects {
+        if name.is_empty() { return self.pick(List::MoveTo, ""); }
+        let wanted = name.to_lowercase();
+        let found: Vec<Uuid> = self.board.iter().flat_map(|b| &b.projects).filter(|p| p.name.to_lowercase() == wanted).map(|p| p.id).collect();
+        match (found.as_slice(), self.open) {
+            ([], Some(id)) if wanted == "none" => self.start(Request::MoveTask { id, project_id: None }, Purpose::Command),
+            ([project], Some(id)) => self.start(Request::MoveTask { id, project_id: Some(*project) }, Purpose::Command),
+            _ => self.pick(List::MoveTo, name),
+        }
+    }
+
+    /// What waits in a project, then where it is.
+    fn project_facts(&self, project: &Project) -> String {
+        let count = |group: Group| self.tasks().iter().filter(|t| t.project_id == Some(project.id) && self.group(t) == group).count();
+        let place = project.folder().map_or("no folder".into(), |f| format!("{}{}", view::short(f, &self.home), if Path::new(f).is_dir() { "" } else { " (missing)" }));
+        [(Group::NeedsYou, "need you"), (Group::Working, "running"), (Group::Review, "to review")].iter().filter_map(|(g, said)| Some(count(*g)).filter(|n| *n > 0).map(|n| format!("{n} {said}"))).chain([title(&place)]).collect::<Vec<_>>().join(" · ")
     }
 
     fn no_agent(&mut self) { let names = self.usable().iter().map(|a| a.key()).collect::<Vec<_>>().join(" or "); self.fail(&if names.is_empty() { "No agent is signed in.".into() } else { format!("Available: {names}") }); }
@@ -364,6 +419,21 @@ impl Model {
                 empty = "There are no tasks yet.";
                 "Open a task".into()
             }
+            List::Projects => {
+                current = self.project.as_ref().map_or(String::new(), |p| format!("project:{}", p.id));
+                items = self.board.iter().flat_map(|b| &b.projects).map(|p| item(format!("project:{}", p.id), title(&p.name), self.project_facts(p))).chain([item("new", "New project…", "Give it a name, and a folder if it has one")]).collect();
+                "Projects".into()
+            }
+            List::ProjectActions => {
+                items = vec![item("instructions", "Edit instructions", "Every agent in this project gets them"), item("rename", "Rename", ""), item("folder", "Change folder", "Tasks that started keep theirs"), item("remove", "Remove from Delegate", "Files and tasks stay"), item("new", "New project…", "")];
+                self.here().map_or("Project".into(), |p| title(&p.name))
+            }
+            List::MoveTo => {
+                let own = self.task().and_then(|t| t.project_id);
+                items = self.board.iter().flat_map(|b| &b.projects).filter(|p| Some(p.id) != own).map(|p| item(format!("project:{}", p.id), title(&p.name), self.project_facts(p))).chain(own.map(|_| item("none", "No project", "The task is on its own"))).collect();
+                empty = "There is no other project. /project new <name> makes one.";
+                "Move this task to".into()
+            }
             List::History => { items = self.preferences.history.iter().enumerate().rev().map(|(n, h)| item(n.to_string(), title(&h.chars().take(300).collect::<String>()), "")).collect(); empty = "Nothing typed yet."; "What you typed before".into() }
             List::Skills => { items = self.saved().map(|s| item(&s.name, format!("/{}", s.name), &s.help)).collect(); empty = "None yet. Put a Markdown file in .delegate/commands, or a skill in .claude/skills."; "Skills and saved prompts".into() }
         };
@@ -421,14 +491,12 @@ impl Model {
             List::Jump | List::Resume => {
                 match id { "queue" => return self.begin_queue(), "next" => return self.next(), "theme" => return self.pick(List::Theme, ""), _ => {} }
                 if let Some(id) = after("task:").filter(|id| self.tasks().iter().any(|t| t.id == *id)) { return self.go(Some(id)); }
-                if let Some(path) = after("project:").and_then(|id| self.board.as_ref()?.projects.iter().find(|p| p.id == id)).map(|p| p.path.clone()) {
-                    (self.shows_all, self.search) = (false, String::new());
-                    let mut effects = self.go(None);
-                    effects.push(Effect::ChangeDirectory(path));
-                    return effects;
-                }
+                if let Some(id) = after("project:") { return self.enter(id); }
                 self.show("That target is no longer on the board.");
             }
+            List::Projects => match after("project:") { Some(id) => return self.enter(id), None => self.editor.set("/project new ") },
+            List::ProjectActions => match id { "instructions" | "remove" => return self.change_project(id), _ => self.editor.set(&format!("/project {id} ")) },
+            List::MoveTo => if let Some(task) = self.open { return self.start(Request::MoveTask { id: task, project_id: after("project:") }, Purpose::Command); },
             List::Agent => self.agent = Agent::parse(id),
             List::SwitchAgent => if let (Some(task), Some(agent)) = (self.open, Agent::parse(id)) { return self.start(Request::SwitchAgent { id: task, agent, note: String::new() }, Purpose::Command); },
             List::Model => return self.set_model(id),

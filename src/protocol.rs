@@ -152,7 +152,14 @@ pub enum Request {
     Undo { #[serde(with = "id")] id: Uuid },
     Check { #[serde(with = "id")] id: Uuid, #[serde(rename = "newID", with = "id")] new_id: Uuid, agent: Agent },
     Attach { #[serde(with = "id")] id: Uuid, paths: Vec<String> },
-    Remember { text: String, #[serde(skip_serializing_if = "Option::is_none")] directory: Option<String> },
+    Remember { text: String, #[serde(skip_serializing_if = "Option::is_none")] directory: Option<String>, #[serde(rename = "projectID", default, with = "id::option", skip_serializing_if = "Option::is_none")] project_id: Option<Uuid> },
+    /// A project's folder and instructions, which the board leaves out.
+    Project { #[serde(with = "id")] id: Uuid },
+    /// Makes the project when its ID is new. What is None stays as it is.
+    SaveProject { #[serde(with = "id")] id: Uuid, #[serde(skip_serializing_if = "Option::is_none")] name: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] path: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] instructions: Option<String> },
+    RemoveProject { #[serde(with = "id")] id: Uuid },
+    /// No project puts the task on its own.
+    MoveTask { #[serde(with = "id")] id: Uuid, #[serde(rename = "projectID", default, with = "id::option", skip_serializing_if = "Option::is_none")] project_id: Option<Uuid> },
     Usage {},
     ReleaseNotes {},
     /// Only this tool has these two: there is no app window with a Settings page.
@@ -162,7 +169,7 @@ pub enum Request {
 
 impl Request {
     pub fn changes_work(&self) -> bool {
-        !matches!(self, Request::Board {} | Request::Task { .. } | Request::Usage {} | Request::ReleaseNotes {} | Request::Settings { key: None, .. })
+        !matches!(self, Request::Board {} | Request::Task { .. } | Request::Usage {} | Request::ReleaseNotes {} | Request::Project { .. } | Request::Settings { key: None, .. })
     }
 }
 
@@ -177,7 +184,17 @@ pub struct AgentInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Project { #[serde(with = "id")] pub id: Uuid, pub name: String, pub path: String }
+pub struct Project {
+    #[serde(with = "id")]
+    pub id: Uuid,
+    pub name: String,
+    /// Empty for a project without a folder.
+    pub path: String,
+}
+impl Project {
+    pub fn folder(&self) -> Option<&str> { Some(self.path.as_str()).filter(|p| !p.is_empty()) }
+}
+pub const MAXIMUM_INSTRUCTIONS: usize = 4_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group { NeedsYou, Working, Review, Todo, Done }

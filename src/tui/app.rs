@@ -9,7 +9,7 @@ use super::prefs::Preferences;
 use super::theme::{Depth, Paint};
 use super::view::{render, window_title, Frame};
 use crate::platform::{self, terminal};
-use crate::protocol::{Access, Agent};
+use crate::protocol::{Access, Agent, Project};
 use crate::util::{write_atomic, Result};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 #[derive(Default)]
-pub struct Start { pub prompt: Option<String>, pub agent: Option<Agent>, pub model: Option<String>, pub access: Option<Access>, pub plan: bool, pub open: Option<Uuid> }
+pub struct Start { pub prompt: Option<String>, pub agent: Option<Agent>, pub model: Option<String>, pub access: Option<Access>, pub plan: bool, pub open: Option<Uuid>, pub project: Option<Project> }
 
 /// Sends only the rows that changed.
 #[derive(Default)]
@@ -57,6 +57,10 @@ pub fn run(directory: String, start: Start) -> Result<()> {
     model.depth = Depth::detect(|name| std::env::var(name).ok());
     model.terminal = ["TERM_PROGRAM", "TERM"].iter().find_map(|n| std::env::var(n).ok()).unwrap_or_default();
     (model.agent, model.access, model.plan_first, model.first, model.open) = (start.agent, start.access, start.plan, start.prompt, start.open);
+    if let Some(project) = start.project {
+        if let Some(folder) = project.folder().filter(|f| Path::new(f).is_dir()) { model.directory = folder.into(); }
+        (model.pinned, model.project) = (Some(project.id), Some(project));
+    }
     if let (Some(agent), Some(name)) = (start.agent, start.model.clone()) { model.models.insert(agent, name); }
     let mut unplaced_model = start.model.filter(|_| start.agent.is_none());
     if let Some((width, height)) = terminal::size() { model.handle(Event::Resize(width, height)); }
@@ -111,6 +115,10 @@ pub fn run(directory: String, start: Start) -> Result<()> {
                     Effect::Visit(visit) => { if let Err(error) = hand_over(&visit) { again.push(Event::Notice(error, true)); } painter = Painter::default(); }
                     Effect::EditMessage(text) => { again.push(edit(&text)); painter = Painter::default(); }
                     Effect::EditInstructions(root) => { again.extend(edit_instructions(&root)); painter = Painter::default(); }
+                    Effect::EditProject(id, text) => {
+                        if let Some(event) = match edit(&text) { Event::Edited(new) if new == text.trim_end() => None, Event::Edited(new) => Some(Event::ProjectEdited(id, new)), other => Some(other) } { again.push(event); }
+                        painter = Painter::default();
+                    }
                     Effect::Pause => { terminal::pause(); painter = Painter::default(); }
                     Effect::Quit => break 'screen,
                 }

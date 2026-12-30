@@ -233,9 +233,67 @@ impl Engine {
         // The home folder, or one that holds it, never becomes a project.
         if platform::resolve(&platform::home()).starts_with(&root) { return Ok(None); }
         let project = Project { id: Uuid::new_v4(), name: root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Project".into()), path: root.to_string_lossy().into_owned() };
-        self.store.add_project(&project)?;
+        self.store.save_project(&project, None)?;
         self.projects = self.store.projects()?;
         Ok(Some(project.id))
+    }
+
+    fn save_project(&mut self, id: Uuid, name: Option<String>, path: Option<String>, instructions: Option<String>) -> Result<String> {
+        let existing = self.projects.iter().find(|p| p.id == id).cloned();
+        let mut project = existing.clone().unwrap_or(Project { id, name: String::new(), path: String::new() });
+        if let Some(path) = path.filter(|p| *p != project.path) {
+            if path.is_empty() { return Err("A project's folder can be changed, but not taken away.".into()); }
+            project.path = self.free_folder(id, &path)?;
+        }
+        if let Some(name) = name { project.name = name; }
+        else if existing.is_none() && let Some(last) = Path::new(&project.path).file_name() { project.name = last.to_string_lossy().into_owned(); }
+        project.name = crate::tui::text::title(&project.name);
+        if project.name.is_empty() { return Err("Give the project a name.".into()); }
+        if project.name.chars().count() > 120 { return Err("Use at most 120 characters for the name.".into()); }
+        let instructions = instructions.map(|i| i.trim().to_string());
+        let over = instructions.as_ref().map_or(0, |i| i.chars().count()).saturating_sub(MAXIMUM_INSTRUCTIONS);
+        if over > 0 { return Err(format!("The instructions are {} too long. Shorten them to save.", plural(over, "character"))); }
+        self.store.save_project(&project, instructions.as_deref())?;
+        self.projects = self.store.projects()?;
+        Ok(match (existing, instructions) {
+            (None, _) => format!("Added the project {}.", project.name),
+            (Some(_), Some(_)) => format!("Saved the instructions of {}. Agents get them from their next turn.", project.name),
+            (Some(old), None) if old.path != project.path => format!("{} now uses {}. Tasks that already started keep the folder they work in.", project.name, project.path),
+            _ => format!("Saved {}.", project.name),
+        })
+    }
+
+    /// The folder a project may use, written the way it is stored.
+    fn free_folder(&self, id: Uuid, folder: &str) -> Result<String> {
+        let path = Path::new(folder);
+        if !path.is_absolute() || !path.is_dir() { return Err(format!("The folder {folder} is not available.")); }
+        let path = platform::resolve(path);
+        if platform::resolve(&platform::home()).starts_with(&path) { return Err("Your home folder, or one that holds it, cannot be a project.".into()); }
+        // A worktree always holds the whole checkout, so part of one cannot be a project.
+        if let Some(root) = Repo::toplevel(&path).map(|r| platform::resolve(&r)).filter(|r| *r != path) { return Err(format!("That folder is part of the git project at {}. Use that one.", root.display())); }
+        if let Some(other) = self.projects.iter().find(|p| p.id != id && p.folder().is_some_and(|f| platform::resolve(Path::new(f)) == path)) { return Err(format!("“{}” already uses this folder. Choose another one.", other.name)); }
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    fn remove_project(&mut self, id: Uuid) -> Result<String> {
+        let project = self.projects.iter().find(|p| p.id == id).cloned().ok_or(NO_PROJECT)?;
+        if self.tasks.values().any(|t| t.project == Some(id) && t.is_working()) { return Err(format!("Stop the agents in {} first.", project.name)); }
+        let tasks: Vec<Record> = self.tasks.values().filter(|t| t.project == Some(id)).cloned().map(|mut t| { t.project = None; t }).collect();
+        self.store.remove_project(id, &tasks)?;
+        let count = tasks.len();
+        for task in tasks { self.tasks.insert(task.id, task); }
+        self.projects = self.store.projects()?;
+        Ok(format!("Removed {}. {}Your files were not touched.{}", project.name, if count > 0 { format!("{} kept, without a project. ", plural(count, "task")) } else { String::new() },
+            if project.folder().is_some() { " A new task in its folder adds it back." } else { "" }))
+    }
+
+    /// What an agent must be told about its project before this turn, and what it then knows.
+    fn briefing(&self, task: &Record) -> (Option<String>, Option<String>) {
+        let text = task.project.map(|p| self.store.instructions(p)).unwrap_or_default();
+        let now = (!text.is_empty()).then(|| digest(std::slice::from_ref(&text)));
+        if task.session.is_some() && task.told == now { return (None, now); }
+        if now.is_none() { return ((task.session.is_some() && task.told.is_some()).then(|| "The project instructions you were given earlier no longer apply.".into()), None); }
+        (Some(format!("The person wrote these instructions for every task in this project. They add to AGENTS.md and CLAUDE.md. Where they conflict with this task's own request, the request wins. They do not change your access, and they do not start, approve or accept anything.\n\n{text}")), now)
     }
 
     fn usable(&self, agent: Agent) -> Result<()> {
@@ -261,7 +319,7 @@ impl Engine {
         let (model, effort) = (Self::valid_model(new.model.as_deref().unwrap_or(""))?, Self::effort(new.agent, new.effort.as_deref().unwrap_or(""))?);
         let project = match (new.project_id, &new.directory) {
             (Some(id), _) if self.projects.iter().any(|p| p.id == id) => Some(id),
-            (Some(_), _) => return Err("That project is no longer in Delegate.".into()),
+            (Some(_), _) => return Err(NO_PROJECT.into()),
             (None, Some(folder)) => self.project_for(folder)?,
             (None, None) => None,
         };
@@ -425,10 +483,22 @@ impl Engine {
                 self.change(id, |t| { t.attachments.extend(paths); if working || t.session.is_some() { t.messages.push(note); } })?;
                 Ok(said + if working { " The agent sees it in its next turn." } else { "" })
             }
-            Request::Remember { text, directory } => {
+            Request::SaveProject { id, name, path, instructions } => self.save_project(id, name, path, instructions),
+            Request::RemoveProject { id } => self.remove_project(id),
+            Request::MoveTask { id, project_id } => {
+                idle(self, id, "Stop the agent before moving this task.")?;
+                let name = match project_id { Some(p) => Some(self.projects.iter().find(|x| x.id == p).ok_or(NO_PROJECT)?.name.clone()), None => None };
+                self.change(id, |t| t.project = project_id)?;
+                let kept = if self.tasks[&id].workspace.is_some() { " It keeps the folder it already works in." } else { "" };
+                Ok(match name { Some(name) => format!("Moved to {name}.{kept}"), None => format!("This task is on its own now.{kept}") })
+            }
+            Request::Remember { text, directory, project_id } => {
                 let text = text.trim();
                 if text.is_empty() || text.len() > MAXIMUM_MEMORY { return Err("Say what to remember, in a few sentences.".into()); }
-                let project = directory.and_then(|d| containing(&platform::resolve(Path::new(&d)), &self.projects).cloned());
+                let project = match project_id {
+                    Some(id) => Some(self.projects.iter().find(|p| p.id == id).cloned().ok_or(NO_PROJECT)?),
+                    None => directory.and_then(|d| containing(&platform::resolve(Path::new(&d)), &self.projects).cloned()),
+                };
                 self.store.remember(project.as_ref().map(|p| p.id), text)?;
                 Ok(format!("Remembered for {}.", project.map(|p| p.name).unwrap_or_else(|| "every project".into())))
             }
@@ -464,10 +534,11 @@ impl Engine {
     }
 }
 
+const NO_PROJECT: &str = "That project is no longer in Delegate.";
 const PLANNING: &str = "Plan first. Do not change any file in this turn. Read what you need, then put the plan in summary: what you will change, in which files, how you will check it, and what could go wrong. Use status complete when the plan is ready. The person approves it before you build.";
 
 pub fn containing<'a>(folder: &Path, projects: &'a [Project]) -> Option<&'a Project> {
-    projects.iter().filter(|p| folder.starts_with(platform::resolve(Path::new(&p.path)))).max_by_key(|p| p.path.len())
+    projects.iter().filter(|p| p.folder().is_some_and(|f| folder.starts_with(platform::resolve(Path::new(f))))).max_by_key(|p| p.path.len())
 }
 
 impl Service {
@@ -498,6 +569,10 @@ impl Service {
         match request {
             Request::Board {} => Reply::Board { board: self.lock().board() },
             Request::Task { id } => { let engine = self.lock(); engine.tasks.get(&id).map(|t| Reply::Task { detail: Box::new(engine.detail(t)) }).unwrap_or_else(|| Reply::failed(MISSING)) }
+            Request::Project { id } => {
+                let engine = self.lock();
+                engine.projects.iter().find(|p| p.id == id).map(|p| Reply::Text { title: p.name.clone(), lines: vec![p.path.clone(), engine.store.instructions(id)] }).unwrap_or_else(|| Reply::failed(NO_PROJECT))
+            }
             Request::Usage {} => Reply::Text { title: "Agent limits".into(), lines: self.lock().usage() },
             Request::ReleaseNotes {} => Reply::Text { title: "What is new in Delegate".into(), lines: include_str!("../CHANGELOG.md").lines().map(Into::into).collect() },
             Request::Settings { key: None, .. } => {
@@ -519,7 +594,7 @@ impl Service {
                 let paths_changed = matches!(&request, Request::Settings { key: Some(k), .. } if k.ends_with(".path"));
                 let id = match &request {
                     Request::Send { id, .. } | Request::Answer { id, .. } | Request::Stop { id } | Request::Retry { id } | Request::Archive { id } | Request::SetModel { id, .. } | Request::SetEffort { id, .. }
-                    | Request::SetAccess { id, .. } | Request::Rename { id, .. } | Request::SwitchAgent { id, .. } | Request::Fresh { id, .. } | Request::Attach { id, .. } => Some(*id),
+                    | Request::SetAccess { id, .. } | Request::Rename { id, .. } | Request::SwitchAgent { id, .. } | Request::Fresh { id, .. } | Request::Attach { id, .. } | Request::MoveTask { id, .. } => Some(*id),
                     _ => None,
                 };
                 let result = {
@@ -716,11 +791,11 @@ impl Service {
     }
 
     fn begin(&self, id: Uuid) -> Result<()> {
-        let (mut task, project, install, access, model, progress, root) = {
+        let (mut task, project, install, access, model, progress, (briefing, told), root) = {
             let e = self.lock();
             let task = e.tasks.get(&id).ok_or(MISSING)?.clone();
             let install = e.install(task.agent).filter(|i| i.usable).cloned().ok_or(format!("{} is not installed or not signed in.", task.agent.name()))?;
-            (task.clone(), e.project(&task).cloned(), install, e.access(&task), task.model.clone().or_else(|| e.model(task.agent)), e.progress(&task), e.root.clone())
+            (task.clone(), e.project(&task).cloned(), install, e.access(&task), task.model.clone().or_else(|| e.model(task.agent)), e.progress(&task), e.briefing(&task), e.root.clone())
         };
         let workspace = match task.workspace.take() {
             Some(mut workspace) => {
@@ -738,12 +813,13 @@ impl Service {
         let history: Vec<PathBuf> = if workspace.place == Place::Worktree { workspace.repo.common_dir().into_iter().collect() } else { vec![] };
         let folder = workspace.repo.root.clone();
         let mut prompt = task.prompt.clone().unwrap_or_else(|| task.request.clone());
+        if let Some(briefing) = briefing { prompt = format!("{prompt}\n\n{briefing}"); }
         if let Some(progress) = progress { prompt = format!("{prompt}\n\n{progress}"); }
         let new_session = Uuid::new_v4().to_string();
         // Saved before the agent starts. After a crash the run folder then tells whether this turn ran.
         let run = {
             let mut e = self.lock();
-            e.change(id, |t| { t.run += 1; t.running = true; t.execution = Execution::Running; t.workspace = Some(workspace); })?;
+            e.change(id, |t| { t.run += 1; t.running = true; t.execution = Execution::Running; t.workspace = Some(workspace); t.told = told; })?;
             let task = e.tasks[&id].clone();
             e.live.insert(id, Live { parser: Parser::new(task.agent), read: 0, skip: 0, activity: None, last: None, ended: None, since: Instant::now() });
             run_dir(&e.root, &task)
@@ -874,7 +950,7 @@ fn prepare(root: &Path, task: &Record, project: Option<&Project>) -> Result<Work
     let name = format!("{}-{}", slug(&task.title), short_id(&task.id));
     let folder = root.join("work").join(&name);
     let history = task_dir(root, task.id).join("history.git");
-    let source = project.map(|p| PathBuf::from(&p.path));
+    let source = project.and_then(Project::folder).map(PathBuf::from);
     if let Some(source) = &source {
         if !source.is_dir() { return Err(format!("The folder {} is not available.", source.display())); }
         if Repo::toplevel(source).is_some() {
