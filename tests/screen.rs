@@ -45,7 +45,7 @@ fn every_command_runs_on_both_pages_without_a_dead_end() {
             let mut model = screen(100, 30, vec![task(9, "Fix it", "review", "idle", Some(1))]);
             if open { model.go(Some(Uuid::from_u128(9))); }
             let effects = model.run(command.name, if command.needs_text { "abc def" } else { "" });
-            let quiet = ["tasks", "new", "next", "plan", "all", "details", "find", "mention", "pets", "agent"].contains(&command.name);
+            let quiet = ["tasks", "new", "next", "plan", "all", "details", "find", "mention", "pets", "agent", "shell"].contains(&command.name);
             assert!(quiet || !effects.is_empty() || model.toast.is_some() || model.overlay.is_some() || !model.editor.is_empty(), "/{} says nothing (task open: {open})", command.name);
             render(&mut model);
         }
@@ -429,7 +429,7 @@ fn a_project_can_be_entered_made_and_left() {
 
     let effects = model.run("project", "new Big plan ~/plan");
     let Request::SaveProject { id, name, path, .. } = sent(&effects) else { panic!("{effects:?}") };
-    assert_eq!((name.as_deref(), path.as_deref()), (Some("Big plan"), Some("/home/me/plan")));
+    assert_eq!((name.as_deref(), path.as_ref().map(|p| p.replace('\\', "/")).as_deref()), (Some("Big plan"), Some("/home/me/plan")));
     let id = *id;
     model.handle(Event::Reply(Reply::Done { message: "Added.".into() }, Purpose::Project(id)));
     new.projects.push(Project { id, name: "Big plan".into(), path: "/home/me/plan".into() });

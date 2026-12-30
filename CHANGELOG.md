@@ -1,3 +1,13 @@
+0.2.0
+
+- Installs with one line on macOS, Linux and Windows.
+- Projects: a name, an optional folder and instructions every task gets. `delegate project`, `/project`, `/move`.
+- The window has parts: projects (ctrl+b), live changes (ctrl+l) and a terminal (ctrl+t).
+- A task that hits its agent's usage limit continues by itself after the reset. `delegate settings limit` changes that.
+- `/commit`, `/push` and `/pr` publish an accepted change. Pushing always shows where it goes and asks first.
+- `delegate diff --now` shows changes while the agent works.
+- A short opening animation. `/config` turns it off.
+
 0.1.0, not released
 
 - The full screen: task list, task page, review queue, questions, 11 themes, and every slash command of the Mac app's `delegate`.

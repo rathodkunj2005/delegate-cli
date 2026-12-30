@@ -81,6 +81,9 @@ impl Model {
                 let prompt = format!("Goal: {argument}\n\nKeep working until this is true. Check it yourself before you finish, by running something or reading the result, and show what proves it. If it cannot be reached, stop and say exactly what is in the way.");
                 return self.send(&prompt, &format!("/goal {argument}"), Some(format!("Goal: {argument}")), None);
             }
+            "sidebar" => return self.toggle_part(Focus::Sidebar),
+            "changes" => return self.toggle_part(Focus::Changes),
+            "shell" => return self.toggle_part(Focus::Shell),
             "projects" => return self.pick(List::Projects, argument),
             "project" => return self.change_project(argument),
             "remember" if argument.len() > MAXIMUM_MEMORY => return self.needs(name, argument, "Keep it to a few sentences."),
@@ -169,6 +172,8 @@ impl Model {
                 match agent { Some(agent) => Request::Check { id, new_id: Uuid::new_v4(), agent }, None => { self.no_agent(); return vec![]; } }
             }
             "attach" => Request::Attach { id, paths: split(argument).iter().map(|p| self.full(p)).collect() },
+            "commit" => Request::Commit { id, message: note },
+            "push" | "pr" => return self.publish(name == "pr", argument),
             "move" => return self.move_task(argument),
             "copy" => return self.copy(argument),
             "recap" => { let (heading, lines) = (self.task().map_or("Recap".into(), |t| title(&t.title)), self.recap()); self.info(&heading, lines); return vec![]; }
@@ -218,12 +223,22 @@ impl Model {
             "rename" | "folder" => self.needs("project", what, if what == "rename" { "Say the new name." } else { "Say which folder it uses now." }),
             "instructions" => self.start(Request::Project { id }, Purpose::Instructions(id)),
             "remove" => {
-                self.overlay = Some(Overlay::Confirm { question: format!("Remove {} from Delegate?", project.name), yes: "remove", request: Request::RemoveProject { id },
+                self.overlay = Some(Overlay::Confirm { question: format!("Remove {} from Delegate?", project.name), yes: "remove", then: Yes::Send(Request::RemoveProject { id }),
                     lines: vec!["Its notes and instructions are forgotten.".into(), "Its tasks stay, without a project. No files are touched.".into()] });
                 vec![]
             }
             _ => { self.editor.set(&format!("/project {argument}")); self.fail("Use new, rename, folder, instructions or remove."); vec![] }
         }
+    }
+
+    /// Sends an accepted task's branch away. Only its own branch, and only after a yes.
+    fn publish(&mut self, pull: bool, argument: &str) -> Effects {
+        let (Some(task), Some(detail)) = (self.task().cloned(), self.detail.clone()) else { self.show("Still opening this task."); return vec![] };
+        let (Some(folder), Some(branch)) = (detail.workspace, detail.branch) else { self.fail("Only tasks in a git project have a branch to push."); return vec![] };
+        if task.state != State::Done { self.fail("Accept the change first."); return vec![]; }
+        if detail.location.is_some() { self.fail("Nothing is committed yet. /commit does that."); return vec![]; }
+        let title = if argument.is_empty() { task.title } else { argument.into() };
+        vec![Effect::Publish { folder, branch, title, body: detail.summary.unwrap_or_default(), pull }]
     }
 
     fn move_task(&mut self, name: &str) -> Effects {
@@ -407,7 +422,7 @@ impl Model {
             }
             List::Config => {
                 let p = &self.preferences;
-                items = [("motion", "Smooth motion", "Scrolling and new output glide", p.motion), ("intro", "Opening animation", "Play it when Delegate opens. Needs smooth motion", p.intro), ("bell", "Bell", "Ring the terminal when a task needs you", p.bell), ("title", "Window title", "Show what is working and waiting", p.title),
+                items = [("motion", "Smooth motion", "Scrolling and new output glide", p.motion), ("sidebar", "Project list", "Show projects beside the tasks on wide windows", p.sidebar), ("changes", "Changes panel", "Show an open task's changes next to it", p.changes), ("intro", "Opening animation", "Play it when Delegate opens. Needs smooth motion", p.intro), ("bell", "Bell", "Ring the terminal when a task needs you", p.bell), ("title", "Window title", "Show what is working and waiting", p.title),
                     ("details", "Full tool output", "Start with every step expanded", p.details), ("vim", "Vim keys", "esc leaves insert mode", p.vim), ("cat", "Cat", "Sleeps when the agents do", p.cat)].map(|(id, label, help, on)| Item { on: Some(on), ..item(id, label, help) }).into();
                 "Preferences".into()
             }
@@ -477,7 +492,7 @@ impl Model {
             let had = p.status.iter().any(|s| *s == id);
             p.status = STATUS.iter().map(|s| s.0).filter(|s| if *s == id { !had } else { p.status.iter().any(|o| o == s) }).map(Into::into).collect();
         } else {
-            let value = match id.as_str() { "motion" => &mut p.motion, "intro" => &mut p.intro, "bell" => &mut p.bell, "title" => &mut p.title, "details" => &mut p.details, "vim" => &mut p.vim, _ => &mut p.cat };
+            let value = match id.as_str() { "motion" => &mut p.motion, "intro" => &mut p.intro, "sidebar" => &mut p.sidebar, "changes" => &mut p.changes, "bell" => &mut p.bell, "title" => &mut p.title, "details" => &mut p.details, "vim" => &mut p.vim, _ => &mut p.cat };
             *value = !*value;
         }
         self.pick(picker.list, "");

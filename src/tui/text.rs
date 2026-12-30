@@ -10,10 +10,16 @@ pub enum Color { Red = 31, Green = 32, Yellow = 33, Accent = 34, Magenta = 35, C
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tint { Selected, Added, Removed }
 
+/// A color a program in the built-in terminal chose itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shade { Indexed(u8), Full(u8, u8, u8) }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Style { pub color: Option<Color>, pub bold: bool, pub dim: bool, pub italic: bool, pub underline: bool, pub tint: Option<Tint> }
+pub struct Raw { pub front: Option<Shade>, pub back: Option<Shade>, pub inverse: bool }
 
-pub const PLAIN: Style = Style { color: None, bold: false, dim: false, italic: false, underline: false, tint: None };
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Style { pub raw: Option<Raw>, pub color: Option<Color>, pub bold: bool, pub dim: bool, pub italic: bool, pub underline: bool, pub tint: Option<Tint> }
+
+pub const PLAIN: Style = Style { raw: None, color: None, bold: false, dim: false, italic: false, underline: false, tint: None };
 pub const FAINT: Style = Style { dim: true, ..PLAIN };
 pub const STRONG: Style = Style { bold: true, ..PLAIN };
 pub const ACCENT: Style = ink(Color::Accent);
@@ -47,6 +53,13 @@ impl Line {
         if space > 0 { self.spans.push(span(" ".repeat(space), PLAIN)); }
         for s in &mut self.spans { s.style.tint = Some(tint); }
         self
+    }
+
+    /// Exactly `to` cells, so something else can stand to the right.
+    pub fn fitted(self, to: usize) -> Line {
+        let made = self.truncated(to);
+        let space = to.saturating_sub(made.width());
+        if space > 0 { made.plus(line(" ".repeat(space), PLAIN)) } else { made }
     }
 
     pub fn truncated(self, limit: usize) -> Line {

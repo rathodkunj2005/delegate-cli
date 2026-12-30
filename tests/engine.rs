@@ -335,7 +335,10 @@ fn projects_hold_tasks_instructions_and_notes() {
     assert_eq!((said(&id, "be kind"), said(&id, "be brief")), (1, 1));
 
     // What cannot be saved is refused in words.
-    let refused = |args: &[&str], why: &str| { let ran = w.run(args); assert!(ran.code != 0 && ran.err.contains(why), "{args:?}: {}{}", ran.out, ran.err); };
+    let refused = |args: &[&str], why: &str| {
+        let mut ran = w.run(args);
+        // A task whose folder is being made says so first.
+        while ran.err.contains("still working on this task's files") { std::thread::sleep(Duration::from_millis(50)); ran = w.run(args); } assert!(ran.code != 0 && ran.err.contains(why), "{args:?}: {}{}", ran.out, ran.err); };
     let folder = w.project.to_str().unwrap();
     refused(&["project", "new", "Copy", folder], "already uses this folder");
     refused(&["project", "new", "Gone", "nowhere"], "not available");
@@ -362,4 +365,54 @@ fn projects_hold_tasks_instructions_and_notes() {
     assert_eq!(w.show(&back)["task"]["project"], "project", "a new task in the folder adds it again");
     let listed = w.json(&["projects", "--json"]);
     assert!(listed.as_array().unwrap().iter().any(|p| p["name"] == "Ideas" && p["path"].is_null()));
+}
+
+#[test]
+fn a_used_up_limit_continues_by_itself() {
+    let w = World::git("limit");
+    // The file is in the task's own folder, the only place an agent may write.
+    let id = w.begin("LIMIT spent 2\nSAY hello", &[]);
+    wait_for("the first wait", || w.show(&id)["task"]["activity"].as_str().is_some_and(|a| a.contains("limit is used up")));
+    assert_eq!(w.show(&id)["task"]["execution"], "queued", "it does not ask for the person");
+    let done = w.until(&id, "awaitingReview");
+    assert_eq!(done["summary"], "resumed=true", "the same session goes on");
+
+    // A long wait can be cut short, or stopped.
+    let id = w.begin("LIMIT spent 5000", &[]);
+    wait_for("the wait", || w.show(&id)["task"]["activity"].as_str().is_some_and(|a| a.contains("1h")));
+    w.ok(&["stop", &id]);
+    w.until(&id, "interrupted");
+
+    w.ok(&["settings", "limit", "switch"]);
+    let id = w.begin("LIMIT spent 5000", &[]);
+    // The other agent still needs its first yes for this folder.
+    wait_for("the other agent", || w.show(&id)["task"]["agent"] == "codex");
+    w.ok(&["allow", &id]);
+    let done = w.until(&id, "awaitingReview");
+    assert_eq!(done["task"]["agent"], "codex");
+
+    w.ok(&["settings", "limit", "ask"]);
+    let id = w.begin("LIMIT spent 5000", &[]);
+    w.until(&id, "failed");
+}
+
+#[test]
+fn changes_are_seen_while_working_and_committed_after_accepting() {
+    let w = World::git("commit");
+    let id = w.begin("WRITE new.txt hello\nSLEEP 1500", &[]);
+    wait_for("the change so far", || w.run(&["diff", &id, "--now"]).out.contains("+hello"));
+    assert_eq!(w.show(&id)["task"]["execution"], "running");
+    w.until(&id, "awaitingReview");
+    assert!(w.run(&["commit", &id]).err.contains("Accept the change first"));
+    let token = w.token(&id);
+    assert_eq!(w.accept(&id, &token).code, 0);
+    let folder = w.show(&id)["workspace"].as_str().unwrap().to_string();
+    let log = || String::from_utf8(Command::new("git").args(["-C", &folder, "log", "--format=%s", "-2"]).output().unwrap().stdout).unwrap();
+    let before = log();
+    assert!(w.ok(&["commit", &id, "Say hello"]).contains("Committed"));
+    assert_eq!(log().lines().next(), Some("Say hello"));
+    assert_ne!(log(), before);
+    assert!(w.run(&["commit", &id]).err.contains("already committed"));
+    w.ok(&["undo", &id, "--yes"]);
+    assert!(log().starts_with("Revert"));
 }

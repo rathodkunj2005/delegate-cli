@@ -4,9 +4,9 @@ use super::text::*;
 use unicode_segmentation::UnicodeSegmentation;
 
 pub const FRAME: u64 = 30;
-pub const FRAMES: usize = 24;
+pub const FRAMES: usize = 12;
 /// From this frame on, the middle opens.
-const OPENS: usize = 14;
+const OPENS: usize = 6;
 
 /// What stands in a cell while the picture covers it. None lets the screen show through.
 fn dot(x: usize, y: usize, width: usize, height: usize, frame: usize) -> Option<(char, Style)> {
@@ -15,14 +15,14 @@ fn dot(x: usize, y: usize, width: usize, height: usize, frame: usize) -> Option<
     // Cells are twice as tall as wide, so halving the width draws an even diamond.
     let (distance, round) = (across / 2.0 + down, (across / 2.0).hypot(down));
     let full = (height as f64 * 0.46).min(width as f64 * 0.2);
-    let grown = full * (1.0 - (1.0 - (time / 9.0).min(1.0)).powi(3));
+    let grown = full * (1.0 - (1.0 - (time / 5.0).min(1.0)).powi(3));
     if frame >= OPENS {
         let corner = width as f64 / 4.0 + height as f64 / 2.0;
         if distance < corner * ((time - OPENS as f64 + 1.0) / (FRAMES - OPENS) as f64).powi(2) { return None; }
     }
     let inside = if distance < grown { 0.45 + 0.55 * (round * 0.55 - time * 0.55).sin().abs() } else { 0.0 };
     // A ring leaves the diamond and fades on its way out.
-    let ring = time * 1.9 - 3.0;
+    let ring = time * 3.4 - 3.0;
     let ripple = (1.0 - (round - ring).abs() / 2.5).max(0.0) * (1.0 - ring / (full * 4.0)).clamp(0.0, 0.7);
     let ink = inside.max(ripple);
     // Halftone: dots sit on a slanted grid and grow with the ink. The gaps fill only where it is dark.

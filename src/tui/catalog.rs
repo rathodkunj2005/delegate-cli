@@ -41,6 +41,9 @@ pub const COMMANDS: &[Slash] = &[
     c("check", "Have another agent judge this change: /check codex", Place::Task, false, Group::Review),
     c("accept", "Review the change, then accept it", Place::Task, false, Group::Review),
     c("undo", "Put back the files that accepting changed", Place::Task, false, Group::Review),
+    c("commit", "Commit an accepted change on its branch: /commit [message]", Place::Task, false, Group::Review),
+    c("push", "Push this task's branch. Asks first", Place::Task, false, Group::Review),
+    c("pr", "Push, then open a pull request with gh: /pr [title]. Asks first", Place::Task, false, Group::Review),
     c("recap", "What was asked, what happened and what is left", Place::Task, false, Group::Review),
     c("copy", "Copy the result, an earlier reply or its code: /copy, /copy 2, /copy code", Place::Task, false, Group::Review),
     c("export", "Save the transcript as Markdown: /export [file]", Place::Task, false, Group::Review),
@@ -62,6 +65,9 @@ pub const COMMANDS: &[Slash] = &[
     c("reload", "Read skills, saved prompts and file names again", Place::Both, false, Group::Project),
     c("cd", "Work in another folder: /cd <path>", Place::Home, true, Group::Project),
     c("pwd", "Show the folder new tasks start in", Place::Both, false, Group::Project),
+    c("sidebar", "Show or hide the project list", Place::Both, false, Group::Screen),
+    c("changes", "Show or hide what this task changed, next to it", Place::Task, false, Group::Screen),
+    c("shell", "Open or close a terminal in this folder", Place::Both, false, Group::Screen),
     c("tasks", "Back to the task list", Place::Both, false, Group::Screen),
     c("resume", "Search every task and open one", Place::Both, false, Group::Screen),
     c("find", "Show only tasks that match: /find <text>", Place::Home, false, Group::Screen),
@@ -246,6 +252,8 @@ impl Guest {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Visit {
     pub arguments: Vec<String>, pub directory: String,
+    /// More programs, each run only after the one before it worked.
+    pub then: Vec<Vec<String>>,
     /// Printed first, so it is clear which program is on screen and how to come back.
     pub note: String,
     /// Keeps its output on screen until the person presses enter.

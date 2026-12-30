@@ -4,13 +4,15 @@ use super::input::KeyDecoder;
 use super::intro::{FRAME, FRAMES};
 use super::library::Library;
 use super::link::{Inbox, Link};
-use super::model::{Effect, Event, Model};
+use super::model::{Effect, Event, Focus, Model, Overlay, Yes};
 use super::prefs::Preferences;
+use super::shell::Shell;
 use super::theme::{Depth, Paint};
 use super::view::{render, window_title, Frame};
 use crate::platform::{self, terminal};
 use crate::protocol::{Access, Agent, Project};
 use crate::util::{write_atomic, Result};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -80,6 +82,8 @@ pub fn run(directory: String, start: Start) -> Result<()> {
     let link = Link::start(inbox.clone(), model.open);
     let load = |model: &Model| { let (inbox, folder, home) = (inbox.clone(), model.directory.clone(), PathBuf::from(&model.home)); std::thread::spawn(move || inbox.post(Event::Library(Box::new(Library::load(&folder, &home))))); };
     load(&model);
+    let mut shells: HashMap<String, Shell> = HashMap::new();
+    let mut followed = None;
     let mut keys = KeyDecoder::default();
     let (mut ticked, mut glided, mut played) = (Instant::now(), Instant::now(), Instant::now());
     let mut dark = model.preferences.dark;
@@ -91,7 +95,17 @@ pub fn run(directory: String, start: Start) -> Result<()> {
         let mut queue = std::mem::take(&mut again);
         if got.resized && let Some((width, height)) = terminal::size() { painter = Painter::default(); queue.push(Event::Resize(width, height)); }
         queue.extend(events.try_iter());
-        if !got.bytes.is_empty() { queue.extend(keys.feed(&got.bytes).into_iter().map(Event::Key)); } else if keys.is_waiting() && !model.is_gliding() { queue.extend(keys.flush().into_iter().map(Event::Key)); }
+        // What is typed at the terminal goes there as it came. Only ctrl+t comes back.
+        let mut typed = got.bytes;
+        if model.focus == Focus::Shell && model.overlay.is_none() && !typed.is_empty() && let Some(shell) = model.shell_folder().and_then(|f| shells.get_mut(&f)) {
+            let leaves = typed.iter().position(|b| *b == LEAVE_SHELL);
+            let rest = leaves.map(|at| typed.split_off(at)).unwrap_or_default();
+            // The answer about the background color is for the screen.
+            let own = if typed.starts_with(b"\x1b]11;") { let end = typed.iter().position(|b| *b == 0x07 || *b == b'\\').map_or(typed.len(), |e| e + 1); typed.drain(..end).collect() } else { vec![] };
+            if !typed.is_empty() { shell.send(&typed); }
+            typed = [own, rest].concat();
+        }
+        if !typed.is_empty() { queue.extend(keys.feed(&typed).into_iter().map(Event::Key)); } else if keys.is_waiting() && !model.is_gliding() { queue.extend(keys.flush().into_iter().map(Event::Key)); }
         if model.is_gliding() && glided.elapsed() >= Duration::from_millis(10) { glided = Instant::now(); queue.push(Event::Glide); }
         // By the clock, so a slow terminal skips frames instead of playing longer.
         while model.intro.is_some() && queue.iter().filter(|e| matches!(e, Event::Intro)).count() < FRAMES && played.elapsed() >= Duration::from_millis(FRAME) { played += Duration::from_millis(FRAME); queue.push(Event::Intro); }
@@ -112,7 +126,8 @@ pub fn run(directory: String, start: Start) -> Result<()> {
                     }
                     Effect::Export { path, text } => again.push(export(&path, &text)),
                     Effect::Show(path) => again.push(match platform::reveal(Path::new(&path)) { Ok(()) => Event::Notice(format!("Opened {path}"), false), Err(error) => Event::Notice(error, true) }),
-                    Effect::Visit(visit) => { if let Err(error) = hand_over(&visit) { again.push(Event::Notice(error, true)); } painter = Painter::default(); }
+                    Effect::Publish { folder, branch, title, body, pull } => again.push(publish(folder, branch, title, body, pull)),
+                    Effect::Visit(visit) => { model.focus = Focus::Main; if let Err(error) = hand_over(&visit) { again.push(Event::Notice(error, true)); } painter = Painter::default(); }
                     Effect::EditMessage(text) => { again.push(edit(&text)); painter = Painter::default(); }
                     Effect::EditInstructions(root) => { again.extend(edit_instructions(&root)); painter = Painter::default(); }
                     Effect::EditProject(id, text) => {
@@ -124,12 +139,50 @@ pub fn run(directory: String, start: Start) -> Result<()> {
                 }
             }
         }
+        model.relayout();
+        let follow = model.followed();
+        if follow != followed { link.follow(follow); followed = follow; }
+        shells.retain(|folder, shell| {
+            let over = shell.is_over();
+            if over && model.shell_folder().as_ref() == Some(folder) { model.shell_open = false; model.relayout(); }
+            !over
+        });
+        model.shell = None;
+        if let Some(folder) = model.shell_folder() {
+            if !shells.contains_key(&folder) {
+                match Shell::open(&folder, model.shell_size(), inbox.clone()) { Ok(shell) => { shells.insert(folder.clone(), shell); } Err(error) => { model.shell_open = false; model.relayout(); model.fail(&error); } }
+            }
+            if let Some(shell) = shells.get_mut(&folder) { shell.resize(model.shell_size()); model.shell = Some(shell.view()); }
+        }
         if let Some(agent) = model.agent && let Some(name) = unplaced_model.take() { model.models.insert(agent, name); }
         if model.preferences.dark != dark { dark = model.preferences.dark; let _ = model.preferences.save(&file); }
         draw(&mut painter, &mut model);
     }
     if let Some(newest) = model.tasks().iter().map(|t| t.updated_at).reduce(f64::max) && model.previous_visit.is_none_or(|v| newest > v) { let _ = write_atomic(&visit_file, newest.to_string().as_bytes()); }
     Ok(())
+}
+
+/// ctrl+t
+const LEAVE_SHELL: u8 = 0x14;
+
+/// Says exactly where a branch would go. Nothing is sent before the person says yes.
+fn publish(folder: String, branch: String, title: String, body: String, pull: bool) -> Event {
+    let failed = |why: &str| Event::Notice(why.into(), true);
+    let read = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&folder).args(args).stdin(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    if read(&["symbolic-ref", "--short", "-q", "HEAD"]) != branch { return failed(&format!("The task folder is no longer on the branch {branch}.")); }
+    let remotes = read(&["remote"]);
+    let Some(remote) = remotes.lines().find(|r| *r == "origin").or(remotes.lines().next()) else { return failed("This project has no remote to push to.") };
+    if pull && platform::which("gh").is_none() { return failed("This needs GitHub's gh command. /push works without it."); }
+    // An address can hold a password.
+    let address = read(&["remote", "get-url", "--push", remote]);
+    let shown = match address.split_once("://").and_then(|(s, r)| Some((s, r.split_once('@')?.1))) { Some((scheme, rest)) => format!("{scheme}://{rest}"), None => address };
+    let push = ["git", "push", "--set-upstream", remote, &branch].map(String::from).to_vec();
+    let mut lines = vec![format!("Pushes the branch {branch} to {remote}, {shown}.")];
+    let mut then = vec![push];
+    if pull { lines.push(format!("Opens a pull request there: {title}")); lines.push("Anyone who can see that project can read both.".into()); then.push(["gh", "pr", "create", "--head", &branch, "--title", &title, "--body", &body].map(String::from).to_vec()); }
+    let question = if pull { "Push and open a pull request?" } else { "Push this branch?" };
+    let visit = Visit { arguments: then.remove(0), then, directory: folder, note: format!("git push --set-upstream {remote} {branch}"), waits: true };
+    Event::Asked(Overlay::Confirm { question: question.into(), lines, yes: "push", then: Yes::Visit(visit) })
 }
 
 fn draw(painter: &mut Painter, model: &mut Model) {
@@ -144,7 +197,12 @@ fn hand_over(visit: &Visit) -> Result<()> {
     let program = if Path::new(name).is_absolute() { PathBuf::from(name) } else { platform::which(name).ok_or(format!("{name} is not installed."))? };
     terminal::restore();
     if !visit.note.is_empty() { println!("\n{}\n", super::text::flat(&visit.note)); }
-    let result = terminal::visit(&program, &visit.arguments[1..], &visit.directory);
+    let mut result = terminal::visit(&program, &visit.arguments[1..], &visit.directory);
+    // Each next one runs only when the one before it worked.
+    for next in &visit.then {
+        if !matches!(result, Ok(0)) { break; }
+        result = platform::which(&next[0]).ok_or(std::io::ErrorKind::NotFound.into()).and_then(|p| terminal::visit(&p, &next[1..], &visit.directory));
+    }
     if visit.waits || result.as_ref().is_ok_and(|c| *c != 0) {
         let ended = match &result { Ok(0) | Err(_) => String::new(), Ok(code) => format!("It ended with code {code}. ") };
         terminal::send(&format!("\n{ended}Press enter to go back to Delegate."));
@@ -154,7 +212,7 @@ fn hand_over(visit: &Visit) -> Result<()> {
     result.map(drop).map_err(|e| format!("{name} could not start: {e}"))
 }
 
-fn editor(path: &Path, directory: &str) -> Result<()> { hand_over(&Visit { arguments: terminal::editor(&path.to_string_lossy()), directory: directory.into(), note: String::new(), waits: false }) }
+fn editor(path: &Path, directory: &str) -> Result<()> { hand_over(&Visit { arguments: terminal::editor(&path.to_string_lossy()), directory: directory.into(), note: String::new(), waits: false, then: vec![] }) }
 
 fn edit(text: &str) -> Event {
     // In the tool's own folder, which only its owner can open.

@@ -244,6 +244,24 @@ pub fn end_leftover(id: Identity) {
     { let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &id.pid.to_string()]).output(); }
 }
 
+/// Everything a program started, and what those started.
+#[cfg(unix)]
+pub fn descendants(pid: u32) -> Vec<u32> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let mut found = vec![pid];
+    let mut at = 0;
+    while at < found.len() {
+        let parent = Pid::from_u32(found[at]);
+        found.extend(system.processes().values().filter(|p| p.parent() == Some(parent) && p.thread_kind().is_none()).map(|p| p.pid().as_u32()));
+        at += 1;
+    }
+    found.split_off(1)
+}
+/// Ends a program and everything it started.
+#[cfg(windows)]
+pub fn end_family(pid: u32) { let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).output(); }
+
 #[cfg(unix)]
 pub fn killed_by_signal(status: &std::process::ExitStatus) -> bool { use std::os::unix::process::ExitStatusExt; status.signal().is_some() }
 #[cfg(windows)]

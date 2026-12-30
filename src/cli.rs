@@ -23,7 +23,8 @@ const HELP: &str = "delegate hands work to Claude Code and Codex, and keeps it g
   delegate show <task>             Status, questions and result
   delegate logs <task>             Transcript, -f follows it
   delegate send <task> \"…\"         Reply, answer or ask for changes
-  delegate diff <task>             What changed
+  delegate diff <task>             What changed. --now also works while the agent does
+  delegate commit <task> [message] Commit an accepted change on the task's branch
   delegate accept <task>           Review, confirm and accept. Also approves a plan
   delegate undo <task>             Put back what the task changed
   delegate check <task> -a codex   Another agent judges the change
@@ -56,7 +57,7 @@ Exit codes: 0 done or ready for review, 1 failed, 2 needs you, 64 wrong use.";
 #[derive(Debug, Default, PartialEq)]
 struct Call {
     words: Vec<String>, agent: Option<Agent>, model: Option<String>, plan: bool, request: Option<Uuid>, json: bool, detach: bool,
-    follow: bool, all: bool, yes: bool, token: Option<String>, force: bool, project: Option<String>,
+    follow: bool, all: bool, yes: bool, token: Option<String>, force: bool, now: bool, project: Option<String>,
 }
 
 #[derive(Debug)]
@@ -69,7 +70,7 @@ fn usage<T>(message: impl Into<String>) -> Outcome<T> { Err(Problem::Usage(messa
 const COMMANDS: &[(&str, &[&str], usize, usize)] = &[
     ("run", &["agent", "model", "plan", "request-id", "json", "detach", "project"], 1, 1),
     ("projects", &["json"], 0, 0), ("project", &["yes"], 2, 4),
-    ("ls", &["json", "all", "project"], 0, 0), ("show", &["json"], 1, 1), ("logs", &["follow"], 1, 1), ("send", &[], 2, 2), ("diff", &["json"], 1, 1),
+    ("ls", &["json", "all", "project"], 0, 0), ("show", &["json"], 1, 1), ("logs", &["follow"], 1, 1), ("send", &[], 2, 2), ("diff", &["json", "now"], 1, 1), ("commit", &[], 1, 2),
     ("accept", &["yes", "review-token"], 1, 1), ("check", &["agent"], 1, 1), ("switch", &[], 2, 3), ("fresh", &[], 1, 2), ("attach", &[], 2, 51),
     ("undo", &["yes"], 1, 1), ("start", &[], 1, 1), ("stop", &[], 1, 1), ("archive", &[], 1, 1), ("allow", &[], 1, 1), ("deny", &[], 1, 1), ("remember", &[], 1, 1),
     ("usage", &["json"], 0, 0), ("open", &["agent", "model", "plan", "project"], 0, 1), ("agents", &["json"], 0, 0), ("settings", &[], 0, 2), ("install", &["force"], 0, 0), ("shutdown", &[], 0, 0), ("help", &[], 0, 0), ("version", &[], 0, 0),
@@ -101,6 +102,7 @@ fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
             "-f" | "--follow" => { call.follow = true; "follow" }
             "--all" => { call.all = true; "all" }
             "-y" | "--yes" => { call.yes = true; "yes" }
+            "--now" => { call.now = true; "now" }
             "--force" => { call.force = true; "force" }
             _ => return usage(format!("There is no option {name}. Run delegate help.")),
         };
@@ -264,10 +266,12 @@ impl Tool {
             }
             "send" => { let id = self.task(&words[0])?.id; self.change(Request::Send { id, text: words[1].clone() }, 30)?; self.explain(id); Ok(0) }
             "diff" => {
-                let review = self.client.review(self.task(&words[0])?.id)?;
+                let id = self.task(&words[0])?.id;
+                let review = if call.now { match self.client.call(&Request::Changes { id }, 60)? { Reply::Review { review } => review, Reply::Failed { message } => return Err(message.into()), _ => return Err("The service gave another answer.".to_string().into()) } } else { self.client.review(id)? };
                 if call.json { print_json(&review)?; } else { self.show_review(&review); }
                 Ok(0)
             }
+            "commit" => { let id = self.task(&words[0])?.id; self.change(Request::Commit { id, message: words.get(1).cloned().unwrap_or_default() }, 1_000) }
             "accept" => self.accept(self.task(&words[0])?, call),
             "check" => {
                 let task = self.task(&words[0])?;

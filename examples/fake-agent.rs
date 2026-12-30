@@ -27,6 +27,14 @@ fn main() {
             "CHILD" => { let child = Command::new(std::env::current_exe().unwrap()).arg("wait-forever").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap(); std::fs::write(first, child.id().to_string()).unwrap(); }
             "DELEGATE" => { let out = Command::new(first).args(rest.split(' ')).output().unwrap(); tell(&format!("delegate said: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))); }
             "ASK" => { status = "needs_input"; requests.push(serde_json::json!({ "id": "q", "prompt": "Which one?", "options": [{ "id": "a", "label": "Apple", "detail": "" }], "allowsMultiple": false, "allowsCustomAnswer": true })); }
+            // Fails the way a used-up plan does, until the file exists.
+            "LIMIT" if !std::path::Path::new(first).exists() => {
+                std::fs::write(first, "").unwrap();
+                let resets = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + rest.parse::<u64>().unwrap();
+                say(serde_json::json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "rejected", "resetsAt": resets } }));
+                say(serde_json::json!({ "type": "result", "subtype": "success", "is_error": true, "result": "You've hit your limit · resets 3am" }));
+                std::process::exit(1);
+            }
             "FAIL" => { eprintln!("fake failure"); std::process::exit(3); }
             _ => {}
         }

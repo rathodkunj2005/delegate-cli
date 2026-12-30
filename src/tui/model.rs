@@ -33,10 +33,16 @@ pub enum Effect {
     /// Opens the person's editor on the message being written, or on the instructions agents read.
     EditMessage(String), EditInstructions(String), EditProject(Uuid, String),
     ChangeDirectory(String), Reload, Export { path: String, text: String }, Bell, Pause, Quit,
+    /// Finds out where a branch would go, then asks before anything leaves this computer.
+    Publish { folder: String, branch: String, title: String, body: String, pull: bool },
 }
 
 pub enum Event {
     Key(Key), Resize(usize, usize), Connecting(String), Lost(String), Board(Box<Board>), Detail(Box<Detail>), Feed(Uuid, Vec<Entry>), Gone(Uuid, String),
+    /// What an open task has changed so far. None when that cannot be read now, with the reason.
+    Changes(Uuid, std::result::Result<Box<Review>, String>),
+    /// The built-in terminal has something new to draw, or ended.
+    Shell, Asked(Overlay),
     Reply(Reply, Purpose), Unconfirmed(NewTask, Purpose), Library(Box<Library>), Directory(String), Edited(String), ProjectEdited(Uuid, String), Notice(String, bool),
     /// One small step of a movement on screen.
     Glide,
@@ -110,8 +116,31 @@ pub enum Overlay {
     Help(usize), Info { title: String, lines: Vec<String>, scroll: usize }, Picker(Picker), Delete(Uuid),
     Review { id: Uuid, document: Box<Document>, scroll: usize }, Accept { id: Uuid, token: String, effects: Vec<String> }, Revision(Uuid, Editor),
     /// Something that needs a yes first.
-    Confirm { question: String, lines: Vec<String>, yes: &'static str, request: Request },
+    Confirm { question: String, lines: Vec<String>, yes: &'static str, then: Yes },
 }
+
+/// What a yes does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Yes { Send(Request), Visit(Visit) }
+
+/// Which part of the window the keys go to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Focus { #[default] Main, Sidebar, Changes, Shell }
+
+/// How the window is divided. Zero means that part is not on screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parts { pub sidebar: usize, pub changes: usize, pub shell: usize }
+
+/// The changes panel: one task's files as they are now.
+#[derive(Clone, Debug)]
+pub struct Changes { pub task: Uuid, pub document: std::result::Result<Box<Document>, String>, pub scroll: usize }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShellView { pub lines: Vec<super::text::Line>, pub cursor: Option<(usize, usize)> }
+
+/// One row of the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side { Project(Option<Uuid>), Task(Uuid) }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Connection { Connecting(String), Ready, Lost(String) }
@@ -129,7 +158,8 @@ pub struct Queue { pub ids: Vec<Uuid>, pub index: usize, pub receipt: String }
 impl Queue { pub fn current(&self) -> Uuid { self.ids[self.index] } }
 
 pub struct Model {
-    pub width: usize, pub height: usize, pub directory: String, pub home: String,
+    /** The main part of the window: the list or the open task. */ pub width: usize, pub height: usize, pub window: (usize, usize), pub parts: Parts,
+    pub focus: Focus, pub side: Option<Side>, pub changes: Option<Changes>, pub shell_open: bool, pub shell: Option<ShellView>, pub directory: String, pub home: String,
     pub connection: Connection, pub board: Option<Board>, pub project: Option<Project>,
     /// A project chosen by name. New tasks go there wherever this screen was opened.
     pub pinned: Option<Uuid>,
@@ -159,11 +189,112 @@ const BATCH_LIMIT: usize = 20;
 
 impl Model {
     pub fn new(directory: String, home: String) -> Model {
-        Model { width: 80, height: 24, directory, home, connection: Connection::Connecting("Connecting to Delegate…".into()), board: None, project: None, pinned: None, open: None, detail: None, transcript: Transcript::default(),
+        Model { width: 80, height: 24, window: (80, 24), parts: Parts::default(), focus: Focus::Main, side: None, changes: None, shell_open: false, shell: None, directory, home, connection: Connection::Connecting("Connecting to Delegate…".into()), board: None, project: None, pinned: None, open: None, detail: None, transcript: Transcript::default(),
             editor: Editor::default(), overlay: None, toast: None, agent: None, models: HashMap::new(), efforts: HashMap::new(), access: None, plan_first: false, shows_all: false, library: Library::default(), search: String::new(),
             file_matches: vec![], shows_tools: false, scroll: 0, selection: None, menu_index: 0, question: None, in_flight: None, frame: 0, preferences: Preferences::default(), depth: Depth::Basic, terminal: String::new(), vim: Vim::default(),
             repeating: None, brief: None, queue: None, previous_visit: None, first: None, unseen: 0, intro: None, arriving: None, glide: 0, drafts: HashMap::new(), history_index: None, quit_armed: 0, answered: None, sent_answer: None,
             dismissed_approval: None, dismissed_sharing: None, batch: None, unconfirmed: vec![], opened: now() }
+    }
+
+    // MARK: Parts of the window
+
+    /// Shares the window out. Small windows show one thing at a time, as before.
+    pub fn relayout(&mut self) {
+        let (width, height) = self.window;
+        // Reviewing and the opening get the whole window.
+        let whole = self.intro.is_some() || self.queue.is_some() || matches!(self.overlay, Some(Overlay::Review { .. }));
+        let sidebar = if whole || !self.preferences.sidebar || width < 116 { 0 } else { (width / 5).clamp(26, 36) };
+        let left = width - sidebar;
+        let changes = if whole || !self.preferences.changes || self.open.is_none() || left < 100 { 0 } else { left * 9 / 20 };
+        let shell = if whole || !self.shell_open || height < 18 { 0 } else { (height * 2 / 5).max(8) };
+        self.parts = Parts { sidebar, changes, shell };
+        (self.width, self.height) = (left - changes, height - shell);
+        if (self.focus == Focus::Sidebar && sidebar == 0) || (self.focus == Focus::Changes && changes == 0) || (self.focus == Focus::Shell && shell == 0) { self.focus = Focus::Main; }
+    }
+
+    /// Projects with their tasks, the newest first. Finished tasks stay on the main list.
+    pub fn sides(&self) -> Vec<Side> {
+        let Some(board) = &self.board else { return vec![] };
+        let own = |id: Option<Uuid>| {
+            let mut tasks: Vec<&Task> = board.tasks.iter().filter(|t| t.project_id == id && t.group() != Group::Done).collect();
+            tasks.sort_by_key(|t| Group::ALL.iter().position(|g| *g == self.group(t)));
+            tasks.into_iter().take(8).map(|t| Side::Task(t.id)).collect::<Vec<_>>()
+        };
+        let mut rows: Vec<Side> = board.projects.iter().flat_map(|p| std::iter::once(Side::Project(Some(p.id))).chain(own(Some(p.id)))).collect();
+        let loose = own(None);
+        if !loose.is_empty() { rows.push(Side::Project(None)); rows.extend(loose); }
+        rows
+    }
+    /// The chosen row, or the one that matches what is open.
+    pub fn side(&self) -> Option<Side> {
+        let rows = self.sides();
+        let here = self.open.map(Side::Task).filter(|s| rows.contains(s)).or_else(|| Some(Side::Project(self.project.as_ref().map(|p| p.id))));
+        [self.side.filter(|_| self.focus == Focus::Sidebar), here].into_iter().flatten().find(|s| rows.contains(s)).or(rows.first().copied())
+    }
+
+    /// The task whose files the changes panel follows, and whether an agent is changing them now.
+    pub fn followed(&self) -> Option<(Uuid, bool)> { (self.parts.changes > 0).then_some(())?; self.open.map(|id| (id, self.task().is_some_and(Task::is_working))) }
+
+    /// The folder the terminal belongs to. None while an opened task has not said where it works.
+    pub fn shell_folder(&self) -> Option<String> {
+        if self.parts.shell == 0 { return None; }
+        if self.open.is_none() { return Some(self.directory.clone()); }
+        self.detail.as_ref().map(|d| d.workspace.clone().unwrap_or_else(|| self.directory.clone()))
+    }
+    /// Rows and columns inside the terminal part. One row is its heading.
+    pub fn shell_size(&self) -> (usize, usize) { (self.parts.shell.saturating_sub(1), self.window.0) }
+
+    /// The first press shows a part and goes there. From there, the same key puts it away.
+    pub fn toggle_part(&mut self, part: Focus) -> Effects {
+        let shown = match part { Focus::Sidebar => self.parts.sidebar, Focus::Changes => self.parts.changes, Focus::Shell => self.parts.shell, Focus::Main => return vec![] } > 0;
+        if part == Focus::Changes && self.open.is_none() { self.show("Open a task first. Its changes show next to it."); return vec![]; }
+        let on = !(shown && self.focus == part);
+        match part { Focus::Sidebar => self.preferences.sidebar = on, Focus::Changes => self.preferences.changes = on, _ => self.shell_open = on }
+        self.focus = if on { part } else { Focus::Main };
+        self.relayout();
+        if on && self.focus != part {
+            match part {
+                Focus::Changes => { self.preferences.changes = false; if self.preferences.sidebar && self.window.0 >= 100 { self.preferences.sidebar = false; self.preferences.changes = true; self.focus = part; self.relayout(); } else { self.show("This window is too narrow for that. /diff shows the changes in full."); } }
+                Focus::Sidebar => self.show("This window is too narrow for the project list. ctrl+f jumps anywhere."),
+                _ => { self.shell_open = false; self.show("This window is too short for a terminal."); }
+            }
+        }
+        if part == Focus::Shell { vec![] } else { vec![Effect::Save] }
+    }
+
+    /// None hands the key to the main part. Typing always writes the message, whatever was chosen.
+    fn part_key(&mut self, key: &Key) -> Option<Effects> {
+        let page = self.height as i64 / 2;
+        let step = match key { Key::Up => -1, Key::Down => 1, Key::PageUp => -page, Key::PageDown => page, Key::Home => i64::MIN / 2, Key::End => i64::MAX / 2, _ => 0 };
+        if matches!(key, Key::Escape | Key::Tab) || (*key == Key::Right && self.focus == Focus::Sidebar) || (*key == Key::Left && self.focus == Focus::Changes) { self.focus = Focus::Main; return Some(vec![]); }
+        match self.focus {
+            Focus::Sidebar => {
+                let (rows, now) = (self.sides(), self.side());
+                if step != 0 {
+                    let at = rows.iter().position(|r| Some(*r) == now).unwrap_or(0) as i64;
+                    self.side = rows.get(at.saturating_add(step).clamp(0, rows.len().max(1) as i64 - 1) as usize).copied();
+                    return Some(vec![]);
+                }
+                if *key != Key::Enter { self.focus = Focus::Main; return None; }
+                self.focus = Focus::Main;
+                Some(match now? { Side::Task(id) => self.go(Some(id)), Side::Project(Some(id)) => self.enter(id), Side::Project(None) => { let effects = self.go(None); self.shows_all = true; self.reselect(); effects } })
+            }
+            Focus::Changes => {
+                let height = self.height;
+                let Some(Changes { document: Ok(document), scroll, .. }) = &mut self.changes else { self.focus = Focus::Main; return None };
+                let letter = if let Key::Text(t) = key { t.as_str() } else { "" };
+                let last = document.count().saturating_sub(height.saturating_sub(2).max(1));
+                match letter {
+                    "n" => *scroll = document.files.iter().copied().find(|f| *f > *scroll).unwrap_or(*scroll),
+                    "p" => *scroll = document.files.iter().copied().rev().find(|f| *f < *scroll).unwrap_or(0),
+                    _ if step != 0 => *scroll = (*scroll as i64).saturating_add(step).clamp(0, last as i64) as usize,
+                    _ => { self.focus = Focus::Main; if *key == Key::Enter { return Some(self.run("diff", "")); } return None; }
+                }
+                *scroll = (*scroll).min(last);
+                Some(vec![])
+            }
+            _ => None,
+        }
     }
 
     // MARK: Derived
@@ -272,7 +403,15 @@ impl Model {
     pub fn handle(&mut self, event: Event) -> Effects {
         match event {
             Event::Key(key) => return self.key(key),
-            Event::Resize(width, height) => (self.width, self.height) = (width.max(20), height.max(8)),
+            Event::Resize(width, height) => { self.window = (width.max(20), height.max(8)); self.relayout(); }
+            Event::Changes(id, new) => if self.open == Some(id) {
+                let scroll = self.changes.as_ref().filter(|c| c.task == id).map_or(0, |c| c.scroll);
+                let document = new.map(|r| Box::new(Document::new(&r)));
+                let last = document.as_ref().map_or(0, |d| d.count().saturating_sub(1));
+                self.changes = Some(Changes { task: id, document, scroll: scroll.min(last) });
+            },
+            Event::Shell => {}
+            Event::Asked(overlay) => if self.overlay.is_none() { self.overlay = Some(overlay); },
             Event::Connecting(message) => self.connection = Connection::Connecting(message),
             Event::Lost(message) => self.connection = Connection::Lost(message),
             Event::Board(board) => return self.update(*board),
@@ -393,6 +532,8 @@ impl Model {
         (self.glide, self.unseen, self.scroll, self.menu_index) = (0, 0, 0, 0);
         self.file_matches.clear();
         self.transcript = Transcript::default();
+        self.changes = None;
+        self.relayout();
         self.bring_back();
         vec![Effect::Watch(next)]
     }
@@ -510,9 +651,16 @@ impl Model {
             Key::Control('y') => { self.overlay = None; self.queue = None; return self.next(); }
             _ => {}
         }
+        match key {
+            Key::Control('b') => { self.overlay = None; return self.toggle_part(Focus::Sidebar); }
+            Key::Control('l') => { self.overlay = None; return self.toggle_part(Focus::Changes); }
+            Key::Control('t') => { self.overlay = None; return self.toggle_part(Focus::Shell); }
+            _ => {}
+        }
         if let Some(overlay) = self.overlay.take() { return self.overlay_key(key, overlay); }
         if self.queue.is_some() { if key == Key::Escape { return self.go(None); } return vec![]; }
         match key { Key::Control('f') => return self.pick(List::Jump, ""), Key::Control('v') => return self.begin_queue(), _ => {} }
+        if self.focus != Focus::Main && let Some(effects) = self.part_key(&key) { return effects; }
         if empty && let Some(effects) = self.permission_key(&key) { return effects; }
         if let Some(effects) = self.menu_key(&key) { return effects; }
         match key {
@@ -658,9 +806,9 @@ impl Model {
                 if let Some(scroll) = turned(scroll, last) { self.overlay = Some(Overlay::Info { title, lines, scroll }); }
             }
             Overlay::Picker(picker) => return self.picker_key(key, picker),
-            Overlay::Confirm { question, lines, yes, request } => {
-                if is("y") { return self.start(request, Purpose::Command); }
-                if !is("n") && key != Key::Escape { self.overlay = Some(Overlay::Confirm { question, lines, yes, request }); }
+            Overlay::Confirm { question, lines, yes, then } => {
+                if is("y") { return match then { Yes::Send(request) => self.start(request, Purpose::Command), Yes::Visit(visit) => vec![Effect::Visit(visit)] }; }
+                if !is("n") && key != Key::Escape { self.overlay = Some(Overlay::Confirm { question, lines, yes, then }); }
             }
             Overlay::Delete(id) => {
                 if is("y") { return self.start(Request::Delete { id }, Purpose::Command); }
@@ -780,7 +928,7 @@ impl Model {
         }
         if let Some(command) = text.strip_prefix('!').map(str::trim) {
             if command.is_empty() { self.show("Type a shell command after the exclamation mark."); return vec![]; }
-            let visit = Visit { arguments: crate::platform::terminal::shell(command), directory: self.directory.clone(), note: format!("$ {}", title(command)), waits: true };
+            let visit = Visit { arguments: crate::platform::terminal::shell(command), directory: self.directory.clone(), note: format!("$ {}", title(command)), waits: true, then: vec![] };
             self.remember(&text);
             self.editor.set("");
             return vec![Effect::Save, Effect::Visit(visit)];
@@ -910,7 +1058,7 @@ impl Model {
     pub fn hand_over(&self, agent: Agent, arguments: Vec<String>, directory: &str, extra: &str, waits: bool) -> Effects {
         let opening = format!("Opening {} in {}.", agent.name(), view::short(directory, &self.home));
         let note = [opening.as_str(), if waits { "" } else { "Quit it to come back to Delegate." }, extra].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
-        vec![Effect::Visit(Visit { arguments: [vec![agent.key().to_string()], arguments].concat(), directory: directory.into(), note, waits })]
+        vec![Effect::Visit(Visit { arguments: [vec![agent.key().to_string()], arguments].concat(), directory: directory.into(), note, waits, then: vec![] })]
     }
     pub fn session(&self, agent: Agent) -> Option<(String, String)> {
         let task = self.task().filter(|t| t.agent == Some(agent) && !t.is_working())?;

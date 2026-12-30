@@ -1,0 +1,66 @@
+name: release
+# Pushing a tag such as v0.2.0 builds every system, publishes the files, then installs them the way a person would.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64 }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version
+        shell: bash
+        run: grep -q "^version = \"${GITHUB_REF_NAME#v}\"$" Cargo.toml
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      - run: cargo build --locked --release --bin delegate --target ${{ matrix.target }}
+        env:
+          # No separate Visual C++ download on Windows.
+          RUSTFLAGS: ${{ matrix.name == 'windows-x64' && '-C target-feature=+crt-static' || '' }}
+      - name: Pack
+        shell: bash
+        run: |
+          cd target/${{ matrix.target }}/release
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$GITHUB_WORKSPACE/delegate-${{ matrix.name }}.zip" delegate.exe; else tar -czf "$GITHUB_WORKSPACE/delegate-${{ matrix.name }}.tar.gz" delegate; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "delegate-*.*", if-no-files-found: error, retention-days: 1 }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: cd files && sha256sum delegate-* > SHA256SUMS && cat SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" files/* install.sh install.ps1 --title "$GITHUB_REF_NAME" --notes-file <(awk '/^[0-9]/ { n++ } n == 1' CHANGELOG.md)
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+  install:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - if: runner.os != 'Windows'
+        run: |
+          gh api repos/$GITHUB_REPOSITORY/contents/install.sh?ref=$GITHUB_REF_NAME -H "Accept: application/vnd.github.raw" | sh
+          ~/.local/bin/delegate version
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          gh api "repos/$env:GITHUB_REPOSITORY/contents/install.ps1?ref=$env:GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" | Out-String | iex
+          delegate version
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -158,6 +158,10 @@ pub enum Request {
     /// Makes the project when its ID is new. What is None stays as it is.
     SaveProject { #[serde(with = "id")] id: Uuid, #[serde(skip_serializing_if = "Option::is_none")] name: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] path: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] instructions: Option<String> },
     RemoveProject { #[serde(with = "id")] id: Uuid },
+    /// What the task's files look like now, also while an agent works. Accepting needs `Review`.
+    Changes { #[serde(with = "id")] id: Uuid },
+    /// Commits what was accepted, when accepting did not.
+    Commit { #[serde(with = "id")] id: Uuid, message: String },
     /// No project puts the task on its own.
     MoveTask { #[serde(with = "id")] id: Uuid, #[serde(rename = "projectID", default, with = "id::option", skip_serializing_if = "Option::is_none")] project_id: Option<Uuid> },
     Usage {},
@@ -169,7 +173,7 @@ pub enum Request {
 
 impl Request {
     pub fn changes_work(&self) -> bool {
-        !matches!(self, Request::Board {} | Request::Task { .. } | Request::Usage {} | Request::ReleaseNotes {} | Request::Project { .. } | Request::Settings { key: None, .. })
+        !matches!(self, Request::Board {} | Request::Task { .. } | Request::Usage {} | Request::ReleaseNotes {} | Request::Project { .. } | Request::Changes { .. } | Request::Settings { key: None, .. })
     }
 }
 

@@ -68,10 +68,11 @@ fn written(root: &Path, id: Uuid, run: u32) -> usize {
     BufReader::new(file).lines().map_while(std::result::Result::ok).filter_map(|l| serde_json::from_str::<Line>(&l).ok()).filter(|l| l.run == run).count()
 }
 
-pub const SETTINGS: [(&str, &str); 8] = [
+pub const SETTINGS: [(&str, &str); 9] = [
     ("access", "What agents may write to: readOnly, scoped or systemWide. Default scoped"),
     ("slots", "How many agents work at once, 1 to 16. Default 3"),
     ("commit", "on makes accepting a change commit it on the task's branch. Default off"),
+    ("limit", "When an agent's usage limit is reached: wait continues after it resets, switch hands the task to the other agent, ask stops. Default wait"),
     ("claude.model", "Model for Claude Code. Empty uses its own default"),
     ("codex.model", "Model for Codex. Empty uses its own default"),
     ("claude.path", "Where Claude Code is, when it is not on PATH"),
@@ -103,7 +104,7 @@ impl Engine {
 
     fn queue(&mut self, id: Uuid, prompt: String) -> Result<()> {
         self.shown.remove(&id);
-        self.change(id, |t| { t.prompt = Some(prompt); t.execution = Execution::Queued; t.state = State::InProgress; t.error = None; t.questions.clear(); t.cycle += 1; })
+        self.change(id, |t| { t.prompt = Some(prompt); t.execution = Execution::Queued; t.state = State::InProgress; t.error = None; t.questions.clear(); t.cycle += 1; t.resume_at = None; })
     }
 
     fn working(&self) -> Vec<&Record> {
@@ -146,7 +147,8 @@ impl Engine {
         let waiting = self.waiting(task);
         let mut row = Task { id: task.id, title: task.title.chars().take(300).collect(), state: task.state, execution: task.execution, agent: Some(task.agent), project_id: task.project,
             project: self.project(task).map(|p| p.name.clone()), updated_at: task.updated, activity: None, waiting: waiting.clone() };
-        row.activity = waiting.or_else(|| match row.group() {
+        let paused = task.resume_at.filter(|_| task.execution == Execution::Queued).map(|at| format!("{}'s limit is used up. Continues by itself in {}", task.agent.name(), crate::tui::view::duration((at - now()).max(60.0).div_euclid(60.0) * 60.0)));
+        row.activity = waiting.or(paused).or_else(|| match row.group() {
             Group::Working => self.live.get(&task.id).and_then(|l| l.activity.clone()),
             Group::NeedsYou => task.questions.first().map(|q| &q.prompt).or(task.error.as_ref()).map(|t| first_line(t, 140)),
             _ => None,
@@ -412,7 +414,7 @@ impl Engine {
         let task = &self.tasks[&id];
         match task.execution {
             Execution::Running => runner::request_stop(&run_dir(&self.root, task)),
-            Execution::Queued => self.change(id, |t| t.execution = Execution::Interrupted)?,
+            Execution::Queued => self.change(id, |t| { t.execution = Execution::Interrupted; t.resume_at = None; })?,
             _ => return Err("This task is not running.".into()),
         }
         Ok("Stop requested.".into())
@@ -420,6 +422,7 @@ impl Engine {
 
     fn retry(&mut self, id: Uuid) -> Result<String> {
         let task = &self.tasks[&id];
+        if task.resume_at.is_some() && task.execution == Execution::Queued { self.change(id, |t| t.resume_at = None)?; return Ok("Trying again now.".into()); }
         if task.is_working() { return Err("This task is already running.".into()); }
         match self.row(task).group() {
             Group::Todo => {}
@@ -448,6 +451,31 @@ impl Engine {
         self.queue(id, prompt)?;
         self.say(id, if note.trim().is_empty() { "Continue in a new session." } else { note });
         Ok(if agent.is_some() { format!("{} is taking over.", kind.name()) } else { "Continuing in a new session.".into() })
+    }
+
+    /// The agent ran into its usage limit. Does what the person set for that.
+    fn after_limit(&mut self, id: Uuid, error: &str) {
+        let Some(task) = self.tasks.get(&id).cloned() else { return };
+        let how = self.setting("limit").unwrap_or_default();
+        if how == "ask" { return; }
+        let resets = |agent: Agent| -> Option<f64> {
+            let saved: serde_json::Value = serde_json::from_str(&self.setting(&format!("allowance.{}", agent.key()))?).ok()?;
+            saved["resets"].as_f64().filter(|_| saved["status"] == "rejected").map(|r| r - 978_307_200.0).filter(|r| *r > now())
+        };
+        let known = resets(task.agent).or_else(|| error.rsplit('|').next()?.trim().parse::<f64>().ok().map(|r| r - 978_307_200.0).filter(|r| *r > now()));
+        let other = self.installs.iter().filter(|i| i.usable && i.agent != task.agent && resets(i.agent).is_none()).map(|i| i.agent).next();
+        // One change of hands per stretch of trouble, so two used-up agents cannot pass a task back and forth.
+        if how == "switch" && task.waits == 0 && let Some(other) = other && self.continue_with(id, "", Some(other)).is_ok() {
+            let _ = self.change(id, |t| t.waits = 1);
+            write_feed(&self.root, id, 0, &[Entry::new(Kind::Lifecycle, format!("{}'s limit is used up, so {} takes over", task.agent.name(), other.name()), "")]);
+            return;
+        }
+        // Without a time it looks again every half hour, for half a day.
+        if known.is_none() && task.waits >= 24 { return; }
+        if self.retry(id).is_err() { return; }
+        let at = known.map_or(now() + 1_800.0, |r| r + 5.0);
+        let _ = self.change(id, |t| { t.resume_at = Some(at); t.waits += 1; });
+        write_feed(&self.root, id, 0, &[Entry::new(Kind::Lifecycle, format!("Waiting for {}'s limit. Continues by itself in about {}", task.agent.name(), crate::tui::view::duration((at - now()).max(60.0).div_euclid(60.0) * 60.0)), "")]);
     }
 
     fn simple(&mut self, request: Request) -> Result<String> {
@@ -520,6 +548,7 @@ impl Engine {
                 let valid = match key.as_str() {
                     "access" => value.is_empty() || Access::parse(&value).is_some(),
                     "slots" => value.is_empty() || value.parse::<usize>().is_ok_and(|n| (1..=16).contains(&n)),
+                    "limit" => ["", "wait", "switch", "ask"].contains(&value.as_str()),
                     "commit" | "share" => ["", "on", "off"].contains(&value.as_str()),
                     "claude.model" | "codex.model" => Self::valid_model(&value).is_ok(),
                     "claude.path" | "codex.path" => value.is_empty() || Path::new(&value).is_absolute() && Path::new(&value).is_file(),
@@ -532,6 +561,12 @@ impl Engine {
             _ => Err("This request is not known here.".into()),
         }
     }
+}
+
+/// Says whether an agent stopped because its plan's allowance is used up. A spending cap does not come back by waiting.
+fn is_limit(error: &str) -> bool {
+    let text = error.to_lowercase();
+    !text.contains("spend") && (text.contains("usage limit") || (text.contains("hit your") && text.contains("limit")))
 }
 
 const NO_PROJECT: &str = "That project is no longer in Delegate.";
@@ -585,6 +620,8 @@ impl Service {
                 Ok(review) => { self.lock().shown.insert(id, review.token.clone()); Reply::Review { review } }
                 Err(message) => Reply::failed(message),
             },
+            Request::Changes { id } => match self.changes(id) { Ok(review) => Reply::Review { review }, Err(message) => Reply::failed(message) },
+            Request::Commit { id, message } => answer(self.commit(id, &message)),
             Request::Accept { id, token } => answer(self.accept(id, &token)),
             Request::Undo { id } => answer(self.undo(id)),
             Request::Delete { id } => answer(self.delete(id)),
@@ -655,6 +692,34 @@ impl Service {
     }
 
     fn review(&self, id: Uuid) -> Result<Review> { self.alone(id, |task, commits| self.read_review(task, commits).map(|r| r.0)) }
+
+    /// Only looks, so it never holds up the agent, a review or an accept. It has no token, so nothing can be accepted from it.
+    fn changes(&self, id: Uuid) -> Result<Review> {
+        let task = self.lock().tasks.get(&id).cloned().ok_or(MISSING)?;
+        let Some(workspace) = &task.workspace else { return Err("Nothing yet. The agent has not started.".into()) };
+        // An accepted change in a plain folder starts again from where it ended.
+        let from = task.accepted.as_ref().map_or(&workspace.start.tree, |a| &a.earlier.tree);
+        let snapshot = workspace.repo.snapshot()?;
+        let text = workspace.repo.diff(from, &snapshot.point.tree)?;
+        if text.len() > MAXIMUM_REVIEW { return Err(format!("This change is too large to show here. Look at it in {}.", workspace.repo.root.display())); }
+        Ok(Review { token: String::new(), is_diff: !text.is_empty(), text, warnings: vec![], accept_effects: None })
+    }
+
+    fn commit(&self, id: Uuid, message: &str) -> Result<String> {
+        self.alone(id, |task, _| {
+            let (Some(accepted), Some(workspace), State::Done) = (&task.accepted, &task.workspace, task.state) else { return Err("Accept the change first.".into()) };
+            if workspace.place != Place::Worktree { return Err("This task does not work in a git project, so there is nothing to commit.".into()); }
+            if accepted.commit.is_some() { return Err("This change is already committed.".into()); }
+            let point = workspace.repo.snapshot()?.point;
+            if workspace.end.as_ref() != Some(&point) { return Err("The files changed after you accepted them. Send a message to the agent, then review them again.".into()); }
+            let message = if message.trim().is_empty() { &task.title } else { message.trim() };
+            let Some(commit) = workspace.repo.commit_reviewed(&point, message)? else { return Err("There is nothing to commit.".into()) };
+            let end = workspace.repo.snapshot().map(|s| s.point).unwrap_or(point);
+            let said = format!("Committed {} on {}.", &commit[..10], workspace.branch.as_deref().unwrap_or("the task branch"));
+            self.lock().change(id, |t| { if let Some(a) = &mut t.accepted { a.commit = Some(commit); } if let Some(w) = &mut t.workspace { w.end = Some(end); } })?;
+            Ok(said)
+        })
+    }
 
     fn accept(&self, id: Uuid, token: &str) -> Result<String> {
         {
@@ -774,7 +839,7 @@ impl Service {
             let mut engine = self.lock();
             let active = engine.tasks.values().filter(|t| t.running).count() + engine.tasks.values().filter(|t| !t.running && t.execution == Execution::Queued && engine.busy.contains(&t.id)).count();
             if !engine.detected || active >= engine.slots() || self.closing.load(Ordering::SeqCst) { None } else {
-                let next = engine.working().into_iter().find(|t| t.execution == Execution::Queued && !engine.busy.contains(&t.id) && engine.waiting(t).is_none()).map(|t| t.id);
+                let next = engine.working().into_iter().find(|t| t.execution == Execution::Queued && !engine.busy.contains(&t.id) && t.resume_at.is_none_or(|at| at <= now()) && engine.waiting(t).is_none()).map(|t| t.id);
                 if let Some(id) = next { engine.busy.insert(id); }
                 next
             }
@@ -862,12 +927,11 @@ impl Service {
         engine.busy.insert(id);
         drop(engine);
         self.finish(id, condition, live, &run);
-        self.lock().busy.remove(&id);
     }
 
     fn finish(&self, id: Uuid, condition: Condition, live: Option<Live>, run: &Path) {
         if condition == Condition::Lost { runner::end_leftovers(run); }
-        let Some(task) = self.lock().tasks.get(&id).cloned() else { return };
+        let Some(task) = self.lock().tasks.get(&id).cloned() else { self.lock().busy.remove(&id); return };
         let (ended, last) = live.map(|l| (l.ended, l.last)).unwrap_or_default();
         let point = task.workspace.as_ref().and_then(|w| w.repo.snapshot().ok()).map(|s| s.point);
         let changed = task.workspace.as_ref().zip(point.as_ref()).and_then(|(w, p)| w.repo.changes(&w.start.tree, &p.tree).ok()).unwrap_or_default().into_iter().map(|c| c.path).collect::<Vec<_>>();
@@ -887,6 +951,9 @@ impl Service {
         };
         let report = ended.and_then(|e| e.0).and_then(|r| Report::read(&r));
         let mut engine = self.lock();
+        // Given back together with the new state, so nobody sees a finished task that still refuses requests.
+        engine.busy.remove(&id);
+        let limit = problem.as_ref().filter(|p| p.0 == Execution::Failed && is_limit(&p.1)).map(|p| p.1.clone());
         if let (None, Some(report)) = (&problem, &report) {
             let title = match report.status { ReportStatus::Blocked => "The agent is blocked", ReportStatus::NeedsInput => "The agent has a question", ReportStatus::Complete if task.plan == Plan::Planning => "The plan is ready", ReportStatus::Complete => "Finished" };
             // Many agents say the same words twice, once as a message and once as their report.
@@ -901,6 +968,7 @@ impl Service {
             if let Some(w) = &mut t.workspace { w.end = point; }
             if let Some((execution, error)) = problem { (t.execution, t.error) = (execution, Some(error)); return; }
             t.error = None;
+            t.waits = 0;
             let status = report.as_ref().map_or(ReportStatus::Complete, |r| r.status);
             t.summary = report.as_ref().map(|r| r.summary.clone()).or(last).or(t.summary.take());
             if let Some(report) = report { (t.questions, t.evidence, t.deliverables) = (report.input_requests, report.evidence, report.deliverables); }
@@ -911,6 +979,7 @@ impl Service {
                 ReportStatus::Complete => { t.questions.clear(); (t.state, t.execution) = (State::Review, Execution::AwaitingReview); }
             }
         });
+        if let Some(error) = limit { engine.after_limit(id, &error); return; }
         // Messages written during the turn go to the agent next. After a problem they wait for the person.
         let Some(task) = engine.tasks.get(&id).cloned() else { return };
         if !task.messages.is_empty() && matches!(task.execution, Execution::AwaitingReview | Execution::AwaitingInput) {

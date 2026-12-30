@@ -1,5 +1,5 @@
 //! Colors are roles. A theme gives each role a shade when the screen is drawn, so changing it never lays text out again.
-use super::text::{Color, Span, Style};
+use super::text::{Color, Shade, Span, Style};
 
 #[derive(Debug, PartialEq)]
 pub struct Shades { text: u32, muted: u32, /** In the order of `Color`: red, green, yellow, accent, magenta, cyan. */ ink: [u32; 6], /** Selected, added, removed. */ tint: [u32; 3] }
@@ -96,6 +96,18 @@ impl Paint {
         if let (Some(tint), Some(shades)) = (style.tint, shades) {
             codes.push(self.shade(shades.tint[tint as usize], 48));
             if style.color.is_none() && !style.dim { codes.push(self.shade(shades.text, 38)); }
+        }
+        if let Some(raw) = style.raw && self.depth != Depth::None {
+            if raw.inverse { codes.push("7".into()); }
+            for (shade, lead) in [(raw.front, 30u8), (raw.back, 40)] {
+                match shade {
+                    Some(Shade::Indexed(n)) if n < 8 => codes.push((lead + n).to_string()),
+                    Some(Shade::Indexed(n)) if n < 16 => codes.push((lead + 52 + n).to_string()),
+                    Some(Shade::Indexed(n)) if self.depth >= Depth::Indexed => codes.push(format!("{};5;{n}", lead + 8)),
+                    Some(Shade::Full(r, g, b)) if self.depth >= Depth::Indexed => codes.push(self.shade(u32::from_be_bytes([0, r, g, b]), lead + 8)),
+                    _ => {}
+                }
+            }
         }
         if codes.is_empty() { String::new() } else { format!("\x1b[{}m", codes.join(";")) }
     }

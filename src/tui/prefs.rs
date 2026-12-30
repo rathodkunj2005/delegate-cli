@@ -8,7 +8,7 @@ pub const STATUS: [(&str, &str); 6] = [("agent", "Agent"), ("model", "Model"), (
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
-    pub theme: String, pub accent: Option<String>, pub vim: bool, pub motion: bool, pub bell: bool, pub title: bool, pub cat: bool, pub details: bool, pub intro: bool,
+    pub theme: String, pub accent: Option<String>, pub vim: bool, pub motion: bool, pub bell: bool, pub title: bool, pub cat: bool, pub details: bool, pub intro: bool, /** The project list, on windows wide enough for it. */ pub sidebar: bool, pub changes: bool,
     pub status: Vec<String>, pub history: Vec<String>,
     /// What the terminal last said about its background, so the first frame already has the right colors.
     pub dark: Option<bool>,
@@ -16,7 +16,7 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { theme: "auto".into(), accent: None, vim: false, motion: true, bell: false, title: true, cat: false, details: false, intro: true, status: ["agent", "model", "effort", "access", "hints"].map(Into::into).into(), history: vec![], dark: None }
+        Preferences { theme: "auto".into(), accent: None, vim: false, motion: true, bell: false, title: true, cat: false, details: false, intro: true, sidebar: true, changes: false, status: ["agent", "model", "effort", "access", "hints"].map(Into::into).into(), history: vec![], dark: None }
     }
 }
 

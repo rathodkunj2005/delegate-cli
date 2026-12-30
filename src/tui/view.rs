@@ -6,6 +6,7 @@ use super::review::Document;
 use super::text::*;
 use crate::protocol::*;
 use crate::util::{now, plural};
+use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame { pub rows: Vec<Line>, pub cursor: Option<(usize, usize)> }
@@ -14,7 +15,10 @@ impl Frame { pub fn text(&self) -> String { self.rows.iter().map(|r| r.text().tr
 pub const GROUPS: [(Group, &str); 5] = [(Group::NeedsYou, "Needs you"), (Group::Working, "Running"), (Group::Review, "Review"), (Group::Todo, "Ready"), (Group::Done, "Done")];
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-pub const KEYS: [(&str, &str); 20] = [
+pub const KEYS: [(&str, &str); 23] = [
+    ("ctrl+b", "projects on the left: go there, then put them away"),
+    ("ctrl+l", "what the open task changed, live, on the right"),
+    ("ctrl+t", "a terminal in this folder, at the bottom"),
     ("ctrl+f", "jump to a task, project or action"),
     ("ctrl+v", "open the cross-project review queue"),
     ("enter", "start a task, send a message, or open the selected task"),
@@ -40,6 +44,86 @@ pub const KEYS: [(&str, &str); 20] = [
 pub fn keys() -> impl Iterator<Item = (&'static str, &'static str)> { KEYS.into_iter().map(|(k, h)| (if k == "ctrl+v" && crate::platform::terminal::PASTE_KEY_TAKEN { "/reviews" } else { k }, h)) }
 
 pub fn render(model: &mut Model) -> Frame {
+    model.relayout();
+    let main = main(model);
+    let parts = model.parts;
+    if parts == Parts::default() { return main; }
+    let (window, height) = (model.window.0, model.height);
+    let edge = |focus: Focus| span("│", if model.focus == focus { ACCENT } else { FAINT });
+    let mut left = if parts.sidebar > 0 { sidebar(model, parts.sidebar - 1, height) } else { vec![] }.into_iter();
+    let mut right = if parts.changes > 0 { changes(model, parts.changes - 1, height) } else { vec![] }.into_iter();
+    let mut rows: Vec<Line> = main.rows.into_iter().chain(std::iter::repeat(blank())).take(height).map(|row| {
+        let mut made = blank();
+        if parts.sidebar > 0 { made = left.next().unwrap_or_default().fitted(parts.sidebar - 1); made.spans.push(edge(Focus::Sidebar)); }
+        if parts.changes == 0 { return made.plus(row); }
+        made = made.plus(row.fitted(model.width));
+        made.spans.push(edge(Focus::Changes));
+        made.plus(right.next().unwrap_or_default().truncated(parts.changes - 1))
+    }).collect();
+    let mut cursor = main.cursor.filter(|_| model.focus == Focus::Main).map(|(r, c)| (r, c + parts.sidebar));
+    if parts.shell > 0 {
+        let on = model.focus == Focus::Shell;
+        let place = model.shell_folder().map_or("Opening…".into(), |f| short(&f, &model.home));
+        let name = row(vec![span("── ", if on { ACCENT } else { FAINT }), span("Terminal ", if on { HEAD } else { FAINT }), span(format!("{} ", title(&place)), FAINT)]);
+        let hint = if on { " ctrl+t closes it" } else { " ctrl+t goes there" };
+        let room = window.saturating_sub(name.width() + self::width(hint) + 1);
+        rows.push(name.plus(line("─".repeat(room), if on { ACCENT } else { FAINT })).plus(line(hint, FAINT)).truncated(window));
+        let view = model.shell.as_ref();
+        if on && model.overlay.is_none() { cursor = view.and_then(|v| v.cursor).filter(|c| c.0 + 1 < parts.shell && c.1 < window).map(|(r, c)| (r + height + 1, c)); }
+        rows.extend(view.into_iter().flat_map(|v| v.lines.iter().cloned()).chain(std::iter::repeat(blank())).take(parts.shell - 1).map(|l| l.truncated(window)));
+    }
+    Frame { rows, cursor }
+}
+
+/// Projects, each with its tasks that are not finished.
+fn sidebar(model: &Model, width: usize, height: usize) -> Vec<Line> {
+    let (rows, now, on) = (model.sides(), model.side(), model.focus == Focus::Sidebar);
+    let mut made = vec![Line::justified(line(" Projects", if on { HEAD } else { FAINT }), line(if on { "enter opens " } else { "ctrl+b " }, FAINT), width), blank()];
+    let room = height.saturating_sub(made.len());
+    let tasks = |id: Option<Uuid>| model.tasks().iter().filter(move |t| t.project_id == id);
+    let drawn: Vec<Line> = rows.iter().map(|side| {
+        let chosen = Some(*side) == now;
+        let text = match side {
+            Side::Project(id) => {
+                let name = model.board.iter().flat_map(|b| &b.projects).find(|p| Some(p.id) == *id).map_or("No project".into(), |p| title(&p.name));
+                let waiting = tasks(*id).filter(|t| model.attention(t).is_some()).count();
+                Line::justified(row(vec![span(" ◆ ", if id.is_some() { ACCENT } else { FAINT }), span(name, STRONG)]), if waiting > 0 { line(format!("{waiting} "), ink(Color::Yellow)) } else { blank() }, width)
+            }
+            Side::Task(id) => match model.tasks().iter().find(|t| t.id == *id) {
+                Some(task) => row(vec![span("   ", PLAIN), span(format!("{} ", symbol(task, spin(model))), style(task)), span(title(&task.title), if Some(*id) == model.open { STRONG } else { PLAIN })]).truncated(width),
+                None => blank(),
+            },
+        };
+        if chosen { text.tinted(Tint::Selected, width) } else { text }
+    }).collect();
+    let at = rows.iter().position(|r| Some(*r) == now).unwrap_or(0);
+    let first = at.saturating_sub(room / 2).min(drawn.len().saturating_sub(room));
+    made.extend(drawn.into_iter().skip(first).take(room));
+    made
+}
+
+/// What the open task changed so far.
+fn changes(model: &Model, width: usize, height: usize) -> Vec<Line> {
+    let on = model.focus == Focus::Changes;
+    let working = model.task().is_some_and(Task::is_working);
+    let shown = model.changes.as_ref().filter(|c| Some(c.task) == model.open);
+    let head = |right: Line| Line::justified(line(" Changes", if on { HEAD } else { FAINT }), right.plus(line(" ", PLAIN)), width);
+    let note = |text: &str| line(text, FAINT).wrapped(width.saturating_sub(2), "").into_iter().map(|l| l.after(span(" ", PLAIN))).collect::<Vec<_>>();
+    let (heading, body) = match shown.map(|c| (&c.document, c.scroll)) {
+        None => (head(blank()), note("Reading the files…")),
+        Some((Err(why), _)) => (head(blank()), note(&title(why))),
+        Some((Ok(document), _)) if document.files.is_empty() => (head(blank()), note(if working { "No files changed yet. They appear here while the agent works." } else { "No files changed." })),
+        Some((Ok(document), scroll)) => (head(document.summary()), (scroll..document.count()).take(height.saturating_sub(2)).map(|n| document.line(n, width)).collect()),
+    };
+    let mut rows = vec![heading, blank()];
+    rows.extend(body);
+    rows.truncate(height.saturating_sub(1));
+    rows.resize(height.saturating_sub(1), blank());
+    rows.push(line(if on { " ↑ ↓ scroll · n p file · enter review · ctrl+l closes" } else { " ctrl+l goes there" }, FAINT));
+    rows
+}
+
+fn main(model: &mut Model) -> Frame {
     if let Some(Overlay::Review { document, scroll, .. }) = &model.overlay { return review(model, document, *scroll); }
     let (mut bottom, mut cursor) = bottom(model);
     // On a very short window the message box wins over everything above it.

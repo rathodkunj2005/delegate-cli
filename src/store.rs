@@ -51,13 +51,19 @@ pub struct Record {
     /// Which project instructions the agent's session has read. Missing in tasks saved before projects had any.
     #[serde(default)]
     pub told: Option<String>,
+    /// Queued, but not before this time: the agent's limit was used up.
+    #[serde(default)]
+    pub resume_at: Option<f64>,
+    /// How often it waited since a turn last worked.
+    #[serde(default)]
+    pub waits: u32,
 }
 
 impl Record {
     pub fn new(id: Uuid, title: String, request: String, agent: Agent, project: Option<Uuid>) -> Record {
         Record { id, title, request, state: State::Todo, execution: Execution::Idle, agent, project, created: now(), updated: now(), model: None, effort: None, access: None,
             plan: Plan::None, workspace: None, session: None, run: 0, running: false, prompt: None, cycle: 0, messages: vec![], attachments: vec![], summary: None, error: None,
-            questions: vec![], evidence: vec![], deliverables: vec![], changed: vec![], accepted: None, told: None }
+            questions: vec![], evidence: vec![], deliverables: vec![], changed: vec![], accepted: None, told: None, resume_at: None, waits: 0 }
     }
     pub fn is_working(&self) -> bool { matches!(self.execution, Execution::Queued | Execution::Running) }
 }

@@ -10,7 +10,7 @@ use uuid::Uuid;
 enum Order { Watch(Option<Uuid>), Refresh }
 
 /// Threads end when this is dropped.
-pub struct Link { orders: Sender<Order>, requests: Sender<(Request, Purpose)> }
+pub struct Link { orders: Sender<Order>, follows: Sender<Option<(Uuid, bool)>>, requests: Sender<(Request, Purpose)> }
 
 /// Where threads leave events for the screen.
 #[derive(Clone)]
@@ -21,7 +21,7 @@ impl Link {
     pub fn start(inbox: Inbox, watching: Option<Uuid>) -> Link {
         let (orders, refresh) = channel();
         let (requests, changes) = channel::<(Request, Purpose)>();
-        let (out, again) = (inbox.clone(), orders.clone());
+        let (out, again, inbox_changes) = (inbox.clone(), orders.clone(), inbox.clone());
         std::thread::spawn(move || {
             let client = Client::new();
             for (request, purpose) in changes {
@@ -68,8 +68,27 @@ impl Link {
                 }
             }
         });
-        Link { orders, requests }
+        let (follows, followed) = channel::<Option<(Uuid, bool)>>();
+        std::thread::spawn(move || {
+            let client = Client::new();
+            let (mut now, mut last): (Option<(Uuid, bool)>, Option<crate::util::Result<Box<Review>>>) = (None, None);
+            loop {
+                let next = match now { None => followed.recv().map_err(|_| RecvTimeoutError::Disconnected), Some((_, working)) => followed.recv_timeout(Duration::from_secs(if working { 2 } else { 15 })) };
+                match next {
+                    Ok(new) => { if new.map(|n| n.0) != now.map(|n| n.0) { last = None; } now = new; }
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+                let Some((id, _)) = now else { continue };
+                let new = match client.call(&Request::Changes { id }, 60) { Ok(Reply::Review { review }) => Ok(Box::new(review)), Ok(Reply::Failed { message }) => Err(message), _ => continue };
+                if last.as_ref() != Some(&new) { last = Some(new.clone()); inbox_changes.post(Event::Changes(id, new)); }
+            }
+        });
+        Link { orders, follows, requests }
     }
+
+    /// Keeps the changes panel current for this task. True while an agent works on it.
+    pub fn follow(&self, task: Option<(Uuid, bool)>) { let _ = self.follows.send(task); }
 
     pub fn watch(&self, id: Option<Uuid>) { let _ = self.orders.send(Order::Watch(id)); }
     pub fn send(&self, request: Request, purpose: Purpose) { let _ = self.requests.send((request, purpose)); }
