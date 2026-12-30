@@ -91,7 +91,7 @@ fn execute(run: &Path) -> Result<Status> {
     let (out, err) = (File::create(output(run)).map_err(text)?, File::create(errors(run)).map_err(text)?);
     let mut command = Command::new(&launch.program);
     command.args(&launch.arguments).current_dir(&launch.directory).stdin(Stdio::piped()).stdout(out).stderr(err);
-    for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", platform::DATA_VARIABLE] { command.env_remove(name); }
+    for name in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"] { command.env_remove(name); }
     command.envs(launch.environment.iter().cloned());
     let mut tree = Tree::spawn(&mut command).map_err(|e| format!("{} could not start: {e}", launch.program.display()))?;
     if let Some(id) = platform::identity(tree.child.id()) { let _ = write_atomic(&run.join("agent.json"), &serde_json::to_vec(&id).unwrap_or_default()); }

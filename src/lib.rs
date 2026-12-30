@@ -1,5 +1,11 @@
+pub mod agents;
+pub mod cli;
+pub mod client;
+pub mod daemon;
+pub mod git;
 pub mod platform;
 pub mod protocol;
 pub mod runner;
+pub mod store;
 pub mod stream;
 pub mod util;

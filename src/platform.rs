@@ -123,6 +123,17 @@ fn inspect(pids: &[Pid], commands: bool) -> System {
     system
 }
 
+/// Linux gives the start in clock ticks after boot. A date worked out from it can move by a second between two reads.
+#[cfg(target_os = "linux")]
+pub fn identity(pid: u32) -> Option<Identity> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name is in brackets and may itself hold spaces and brackets.
+    let fields: Vec<&str> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
+    if matches!(*fields.first()?, "Z" | "X") { return None; }
+    Some(Identity { pid, started: fields.get(19)?.parse().ok()? })
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn identity(pid: u32) -> Option<Identity> {
     let pid = Pid::from_u32(pid);
     inspect(&[pid], false).process(pid).map(|p| Identity { pid: pid.as_u32(), started: p.start_time() })
