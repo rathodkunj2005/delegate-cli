@@ -4,7 +4,9 @@ The current `delegate` command cannot be ported as it is. It is a 4,687-line cli
 
 Status, December 29, 2026: Kunj started the build early. Steps 1 to 5 work on macOS, tested with a scripted agent and one real Claude Code task. ACP agents are not built. The test suite runs on Linux and Windows on every push. Counts are in PARITY.md.
 
-Next: whatever the Windows run shows, then packages (step 6).
+0.2.0 adds projects, the window parts, waiting out usage limits, and releases with one-line installers. The parts are Delegate's answer to T3 Code. Left out: a file editor, a browser preview, tasks in the main checkout, and phone access.
+
+Next: a signed-in Claude Code and Codex on Windows and Linux, and one real usage limit. Those have only been tested with a scripted agent.
 
 The screen is a direct port of the Swift one, without a terminal library: rows are compared and only changed ones are sent. Ctrl+v belongs to Windows Terminal, so the review queue also opens with `/reviews` and from ctrl+f. Three details come from other tools: step verbs share a column (Hermes), replies and steps are marked `●` and `⎿` (Claude Code), and edits show their size (Codex).
 
