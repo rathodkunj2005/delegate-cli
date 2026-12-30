@@ -124,8 +124,9 @@ fn shell(size: (usize, usize)) -> (Shell, Receiver<Event>, tempfile::TempDir) {
     let mut command = CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
     if cfg!(windows) { command.arg("/Q"); }
     let shell = Shell::start(command, folder.path().to_str().unwrap(), size, Inbox(post)).unwrap();
-    // cmd.exe can drop what is typed before it is ready.
-    if cfg!(windows) { until("a prompt", || shows(&shell, ">")); }
+    // What is typed before the prompt is echoed above it, and the first answer then shares the prompt's line.
+    until("a prompt", || shows(&shell, if cfg!(windows) { ">" } else { "$" }));
+    while events.recv_timeout(Duration::from_millis(100)).is_ok() { shell.view(); }
     (shell, events, folder)
 }
 fn shows(shell: &Shell, wanted: &str) -> bool { shell.view().lines.iter().any(|l| l.text().contains(wanted)) }
