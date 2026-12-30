@@ -8,4 +8,5 @@ pub mod protocol;
 pub mod runner;
 pub mod store;
 pub mod stream;
+pub mod tui;
 pub mod util;

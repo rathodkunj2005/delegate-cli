@@ -45,10 +45,23 @@ pub fn clip(text: &str, limit: usize) -> String {
     if count > limit { format!("{}\n… ({} more characters)", text.chars().take(limit).collect::<String>(), count - limit) } else { text.to_string() }
 }
 
-/// Text from an agent or a file must not move the cursor or change the terminal.
+/// Text from an agent or a file must not move the cursor, change the terminal or reorder what is read.
 pub fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .filter(|c| !matches!(*c as u32, 0x202A..=0x202E | 0x2066..=0x2069)).collect()
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        match c {
+            '\u{1b}' => match rest.next() {
+                Some('[') => while rest.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+                Some(']' | 'P' | '_' | '^' | 'X') => while let Some(c) = rest.next() { if c == '\u{7}' { break; } if c == '\u{1b}' { rest.next(); break; } },
+                _ => {}
+            },
+            '\n' | '\t' => result.push(c),
+            _ if c.is_control() || matches!(c as u32, 0x202A..=0x202E | 0x2066..=0x2069) => {}
+            _ => result.push(c),
+        }
+    }
+    result
 }
 
 pub fn one_line(text: &str) -> String {
@@ -91,7 +104,7 @@ mod tests {
 
     #[test]
     fn cleaned_text_cannot_drive_the_terminal() {
-        assert_eq!(clean("a\u{1b}[2Jb\u{202e}c\n"), "a[2Jbc\n");
+        assert_eq!(clean("a\u{1b}[2Jb\u{202e}c\u{1b}]52;c;x\u{7}\n"), "abc\n");
     }
 
     #[test]

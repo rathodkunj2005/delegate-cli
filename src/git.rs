@@ -373,7 +373,7 @@ mod tests {
 
     fn project() -> (tempfile::TempDir, Repo) {
         let folder = tempfile::tempdir().unwrap();
-        let repo = Repo::at(folder.path().canonicalize().unwrap());
+        let repo = Repo::at(crate::platform::real(folder.path()).unwrap());
         for args in [&["init", "-q", "-b", "main"][..], &["config", "user.name", "T"], &["config", "user.email", "t@example.com"], &["config", "commit.gpgSign", "false"], &["config", "core.autocrlf", "false"]] { repo.run(args).unwrap(); }
         write(&repo, "a.txt", "one\n");
         repo.run(&["add", "."]).unwrap();
@@ -425,7 +425,7 @@ mod tests {
     #[test]
     fn undoing_a_run_refuses_to_lose_later_edits() {
         let (folder, repo) = project();
-        let path = folder.path().canonicalize().unwrap().join("work/tree");
+        let path = crate::platform::real(folder.path()).unwrap().join("work/tree");
         let branch = repo.add_worktree(&path, "delegate/x").unwrap();
         let work = Repo::at(&path);
         let start = work.snapshot().unwrap().point;

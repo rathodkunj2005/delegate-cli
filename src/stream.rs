@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Kind { Lifecycle, Person, Message, Tool, Result, Warning, Error }
+pub enum Kind { Lifecycle, Person, Message, Tool, Result, Warning, Error, /** What the turn came to, with the agent's report. */ Outcome }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -16,6 +16,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn new(kind: Kind, title: impl Into<String>, detail: impl Into<String>) -> Entry { Entry { kind, title: title.into(), detail: detail.into(), date: crate::util::now() } }
+    pub fn failed(&self) -> bool { self.kind == Kind::Result && self.title.contains("failed") }
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -28,7 +28,7 @@ pub struct Presence { pub owner: Identity, pub version: String, pub build: Strin
 
 /// Names this exact program file.
 pub fn build() -> String {
-    let seen = std::env::current_exe().and_then(|p| Ok((p.canonicalize()?, std::fs::metadata(&p)?)));
+    let seen = std::env::current_exe().and_then(|p| Ok((crate::platform::real(&p)?, std::fs::metadata(&p)?)));
     seen.map(|(p, m)| crate::util::sha256(format!("{}{}{:?}", p.display(), m.len(), m.modified().ok()).as_bytes())).unwrap_or_default()
 }
 
@@ -750,6 +750,7 @@ impl Service {
         };
         platform::private_dir(&run).map_err(|e| e.to_string())?;
         let launch = agents::launch(Turn { install: &install, workspace: &folder, writable: history, access, model: model.as_deref(), effort: task.effort.as_deref(), resume: task.session.as_deref(), new_session, prompt, run: &run })?;
+        write_feed(&root, id, 0, &[Entry::new(Kind::Lifecycle, format!("{} {}", if task.session.is_some() { "Resumed" } else { "Started" }, task.agent.name()), "")]);
         runner::prepare(&run, &launch)?;
         runner::start(&run)
     }
@@ -810,6 +811,12 @@ impl Service {
         };
         let report = ended.and_then(|e| e.0).and_then(|r| Report::read(&r));
         let mut engine = self.lock();
+        if let (None, Some(report)) = (&problem, &report) {
+            let title = match report.status { ReportStatus::Blocked => "The agent is blocked", ReportStatus::NeedsInput => "The agent has a question", ReportStatus::Complete if task.plan == Plan::Planning => "The plan is ready", ReportStatus::Complete => "Finished" };
+            // Many agents say the same words twice, once as a message and once as their report.
+            let detail = if last.as_deref().map(str::trim) == Some(report.summary.trim()) { "" } else { &report.summary };
+            write_feed(&engine.root, id, 0, &[Entry::new(Kind::Outcome, title, detail)]);
+        }
         if let Some((_, error)) = &problem { write_feed(&engine.root, id, 0, &[Entry::new(Kind::Error, first_line(error, 140), error.clone())]); }
         let _ = engine.change(id, |t| {
             t.running = false;

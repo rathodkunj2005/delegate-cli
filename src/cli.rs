@@ -1,21 +1,25 @@
 //! Arguments, output and exit codes. JSON goes to stdout alone; everything a person must know besides it goes to stderr.
-use crate::client::Client;
+use crate::client::{Client, Feed};
 use crate::daemon::{self, containing};
 use crate::platform;
 use crate::protocol::*;
 use crate::runner;
 use crate::stream::{Entry, Kind};
+use crate::tui::{app, prefs::Preferences, review::Document, text::*, theme::{Accent, Depth, Paint, Theme}, transcript, view};
 use crate::util::{clean, clip, iso8601, one_line, Result};
-use std::io::{BufRead, IsTerminal, Read, Seek, Write};
+use std::cell::Cell;
+use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use uuid::Uuid;
 
 const HELP: &str = "delegate hands work to Claude Code and Codex, and keeps it going after you close the terminal.
 
-  delegate \"fix the tests\"          Start a task in this folder and watch it
-  delegate run \"…\"                 The same. run - reads the task from stdin
+  delegate                         Open the full screen
+  delegate \"fix the tests\"         Open it and start a task in this folder
+  delegate run \"…\"                 Start a task and print its output here. run - reads stdin
   delegate ls                      Tasks in this folder, --all for everywhere
+  delegate open [task]             Open the full screen on a task
   delegate show <task>             Status, questions and result
   delegate logs <task>             Transcript, -f follows it
   delegate send <task> \"…\"         Reply, answer or ask for changes
@@ -39,7 +43,7 @@ const HELP: &str = "delegate hands work to Claude Code and Codex, and keeps it g
 
   -a, --agent claude|codex    -m, --model <name>    --plan           Plan before editing
   -d, --detach                --json                --request-id     Same ID, same task
-  -y, --yes with --review-token <token>             Accept without a question, for the review you read
+  -y, --yes with --review-token <token>             Accept the review you read
 
 Exit codes: 0 done or ready for review, 1 failed, 2 needs you, 64 wrong use.";
 
@@ -61,8 +65,11 @@ const COMMANDS: &[(&str, &[&str], usize, usize)] = &[
     ("ls", &["json", "all"], 0, 0), ("show", &["json"], 1, 1), ("logs", &["follow"], 1, 1), ("send", &[], 2, 2), ("diff", &["json"], 1, 1),
     ("accept", &["yes", "review-token"], 1, 1), ("check", &["agent"], 1, 1), ("switch", &[], 2, 3), ("fresh", &[], 1, 2), ("attach", &[], 2, 51),
     ("undo", &["yes"], 1, 1), ("start", &[], 1, 1), ("stop", &[], 1, 1), ("archive", &[], 1, 1), ("allow", &[], 1, 1), ("deny", &[], 1, 1), ("remember", &[], 1, 1),
-    ("usage", &["json"], 0, 0), ("open", &[], 0, 1), ("agents", &["json"], 0, 0), ("settings", &[], 0, 2), ("install", &["force"], 0, 0), ("shutdown", &[], 0, 0), ("help", &[], 0, 0), ("version", &[], 0, 0),
+    ("usage", &["json"], 0, 0), ("open", &["agent", "model", "plan"], 0, 1), ("agents", &["json"], 0, 0), ("settings", &[], 0, 2), ("install", &["force"], 0, 0), ("shutdown", &[], 0, 0), ("help", &[], 0, 0), ("version", &[], 0, 0),
 ];
+
+/// Options that also make sense for the full screen.
+const SCREEN: [&str; 3] = ["agent", "model", "plan"];
 
 fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
     let (mut call, mut seen) = (Call::default(), Vec::new());
@@ -97,9 +104,9 @@ fn parse(arguments: &[String]) -> Outcome<(String, Call)> {
     let command = COMMANDS.iter().find(|c| c.0 == first);
     let (name, options, least, most) = match command {
         Some(command) => { call.words.remove(0); *command }
-        None if call.words.is_empty() && seen.is_empty() => return Ok((String::new(), call)),
+        None if call.words.is_empty() && seen.iter().all(|(o, _)| SCREEN.contains(o)) => return Ok((String::new(), call)),
         // One quoted sentence is a task. One bare word is more likely a mistyped command.
-        None if call.words.len() == 1 && (literal || call.words[0].contains(char::is_whitespace)) => ("run", COMMANDS[0].1, 1, 1),
+        None if call.words.len() == 1 && (literal || call.words[0].contains(char::is_whitespace)) => (if seen.iter().all(|(o, _)| SCREEN.contains(o)) { "say" } else { "run" }, COMMANDS[0].1, 1, 1),
         None => return usage(match call.words.first() { Some(w) => format!("There is no command “{w}”. Put a task in quotes, or run delegate help."), None => "Say what the task is.".into() }),
     };
     if let Some((_, wrong)) = seen.iter().find(|(o, _)| !options.contains(o)) { return usage(format!("delegate {name} does not take {wrong}.")); }
@@ -116,7 +123,7 @@ pub fn main(arguments: Vec<String>) -> i32 {
         Some(platform::SANDBOX_ARGUMENT) => { eprintln!("{}", platform::become_limited(&arguments[1..])); return 126; }
         _ => {}
     }
-    let result = parse(&arguments).and_then(|(name, call)| Tool { client: Client::new(), terminal: std::io::stdout().is_terminal(), asks: std::io::stdin().is_terminal() && std::io::stdout().is_terminal() }.run(&name, call));
+    let result = parse(&arguments).and_then(|(name, call)| Tool::new().run(&name, call));
     match result {
         Ok(code) => code,
         Err(Problem::Usage(message)) => { complain(&message); 64 }
@@ -158,14 +165,27 @@ fn read_prompt() -> Outcome<String> {
     String::from_utf8(bytes).or_else(|_| usage("Pipe UTF-8 text into delegate run -."))
 }
 
-struct Tool { client: Client, terminal: bool, asks: bool }
+struct Tool { client: Client, asks: bool, /** Set when a person reads this in a terminal. */ paint: Option<Paint>, width: usize, /** Whether the last thing printed wants space after it. */ apart: Cell<bool> }
 
 impl Tool {
-    fn style(&self, code: &str, text: &str) -> String {
-        if self.terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()) { format!("\x1b[{code}m{text}\x1b[0m") } else { text.into() }
+    fn new() -> Tool {
+        let terminal = std::io::stdout().is_terminal();
+        let paint = terminal.then(|| {
+            platform::terminal::allow_colors();
+            let preferences = Preferences::load(&app::preferences_file());
+            let accent: Option<&'static Accent> = preferences.accent.as_deref().and_then(crate::tui::model::accent_named);
+            Paint { theme: Theme::named(&preferences.theme, preferences.dark), accent, depth: Depth::detect(|name| std::env::var(name).ok()) }
+        });
+        // Wide windows keep a readable line.
+        let width = platform::terminal::size().map_or(80, |s| s.0).clamp(40, 120);
+        Tool { client: Client::new(), asks: std::io::stdin().is_terminal() && terminal, paint, width, apart: Cell::new(false) }
     }
-    fn status(&self, task: &Task) -> String {
-        self.style(match task.group() { Group::NeedsYou => "33", Group::Working => "36", Group::Review => "35", Group::Todo => "0", Group::Done => "32" }, task.status())
+
+    /// Prints rows the way the full screen draws them. False when the output is not a terminal.
+    fn draw(&self, rows: impl IntoIterator<Item = Line>) -> bool {
+        let Some(paint) = &self.paint else { return false };
+        for row in rows { say(&row.truncated(self.width).paint(paint)); }
+        true
     }
     fn folder(&self) -> Outcome<PathBuf> { Ok(std::env::current_dir().map_err(|e| format!("This folder is not available: {e}"))?) }
 
@@ -195,9 +215,15 @@ impl Tool {
 
     fn run(&self, name: &str, call: Call) -> Outcome<i32> {
         match name {
-            "help" => { say(HELP); return Ok(0); }
+            "help" => { if !self.draw(help_rows()) { say(HELP); } return Ok(0); }
             "version" => { say(&format!("delegate {}", env!("CARGO_PKG_VERSION"))); return Ok(0); }
-            "" | "open" => return usage("The full screen is not built yet. Use delegate ls, show and run, or delegate help."),
+            "" | "open" | "say" if self.asks => {
+                let open = if name == "open" && !call.words.is_empty() { self.client.ensure()?; Some(self.task(&call.words[0])?.id) } else { None };
+                let prompt = if name == "say" { call.words.first().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()) } else { None };
+                app::run(self.folder()?.to_string_lossy().into_owned(), app::Start { prompt, agent: call.agent, model: call.model, access: None, plan: call.plan, open })?;
+                return Ok(0);
+            }
+            "" | "open" => return usage("The interactive screen needs a terminal. Use delegate run, ls or show in scripts."),
             "install" => {
                 let (path, folder) = platform::install(call.force)?;
                 say(&format!("Installed {}", path.display()));
@@ -208,9 +234,11 @@ impl Tool {
             "shutdown" => { return match self.client.call(&Request::Shutdown {}, 10) { Ok(Reply::Failed { message }) => Err(message.into()), Ok(_) => { say("Closing. Agents keep working."); Ok(0) } Err(_) => { say("The background service is not running."); Ok(0) } }; }
             _ => {}
         }
+        let name = if name == "say" { "run" } else { name };
         // Read before the service starts, so that wrong input has no effect at all.
         let words = call.words.clone();
-        let prompt = match name { "run" => { let text = if words[0] == "-" { read_prompt()? } else { words[0].clone() }; let text = text.trim().to_string(); if text.is_empty() { return usage("Say what the task is."); } if text.len() > MAXIMUM_PROMPT { return usage("That prompt is too long."); } text } _ => String::new() };
+        let prompt = match name { "run" => { let text = if words[0] == "-" { read_prompt()? } else { words[0].clone() }; let text = text.trim().to_string(); if text.is_empty() { return usage("Say what the task is."); } if text.len() > MAXIMUM_PROMPT { return usage("That prompt is too long."); }
+            text } _ => String::new() };
         self.client.ensure()?;
         match name {
             "run" => self.start(prompt, call),
@@ -266,16 +294,17 @@ impl Tool {
             "archive" => self.change(Request::Archive { id: self.task(&words[0])?.id }, 30),
             "allow" | "deny" => self.decide(&self.task(&words[0])?, name == "allow"),
             "remember" => self.change(Request::Remember { text: words[0].clone(), directory: Some(self.folder()?.to_string_lossy().into_owned()) }, 30),
-            "usage" => { let (_, lines) = self.client.text(&Request::Usage {})?; if call.json { print_json(&lines)?; } else { lines.iter().for_each(|l| say(&clean(l))); } Ok(0) }
+            "usage" => { let (_, lines) = self.client.text(&Request::Usage {})?; if call.json { print_json(&lines)?; } else { self.facts("Usage", &lines); } Ok(0) }
             "agents" => {
                 let agents = self.agents()?;
                 if call.json { print_json(&agents)?; return Ok(0); }
+                if !agents.is_empty() && self.draw(agents.iter().map(|a| row(vec![if a.usable { span(" ✓ ", ink(Color::Green)) } else { span(" ✗ ", ink(Color::Yellow)) }, span(pad(a.kind.name(), 13), STRONG), span(title(&a.status), PLAIN), span(a.model.as_ref().map(|m| format!(" · {}", title(m))).unwrap_or_default(), FAINT)]))) { return Ok(0); }
                 for a in &agents { say(&format!("{:<12} {}{}", a.kind.name(), one_line(&a.status), a.model.as_ref().map(|m| format!(" · {}", one_line(m))).unwrap_or_default())); }
                 if agents.is_empty() { say("No agents found. Install Claude Code or Codex, then sign in."); }
                 Ok(0)
             }
             "settings" => match words.first() {
-                None => { self.client.text(&Request::Settings { key: None, value: None })?.1.iter().for_each(|l| say(&clean(l))); Ok(0) }
+                None => { let lines = self.client.text(&Request::Settings { key: None, value: None })?.1; if !self.draw(settings_rows(&lines, self.width)) { lines.iter().for_each(|l| say(&clean(l))); } Ok(0) }
                 Some(key) => self.change(Request::Settings { key: Some(key.clone()), value: words.get(1).cloned() }, 60),
             },
             _ => usage("Run delegate help."),
@@ -299,7 +328,7 @@ impl Tool {
             self.explain(id);
             return Ok(0);
         }
-        if !call.json { say(&self.style("2", &format!("Task {short}"))); }
+        if !call.json && !self.draw([line(format!("Task {short} · ctrl+c leaves, the agent keeps working"), FAINT)]) { say(&format!("Task {short}")); }
         let (detail, code) = self.follow(id, !call.json).map_err(|e| format!("Task {id} was created. {} Use delegate show {short}, not a new run.", match e { Problem::Usage(m) | Problem::Failed(m) => m }))?;
         if call.json { print_json(&detail)?; } else { self.show(&detail, true); }
         Ok(code)
@@ -354,37 +383,88 @@ impl Tool {
         let project = containing(&platform::resolve(&self.folder()?), &board.projects).map(|p| p.id);
         let tasks: Vec<&Task> = board.tasks.iter().filter(|t| call.all || t.project_id == project).collect();
         if call.json { print_json(&tasks)?; return Ok(0); }
+        if self.paint.is_some() && !tasks.is_empty() {
+            let place = if call.all { "All projects".into() } else { view::short(&self.folder()?.to_string_lossy(), &platform::home().to_string_lossy()) };
+            self.draw([row(vec![span(" ◆ ", HEAD), span("Delegate", STRONG), span(format!("  {place}"), FAINT)])]);
+            for (group, _) in view::GROUPS {
+                let members: Vec<&&Task> = tasks.iter().filter(|t| t.group() == group).collect();
+                if members.is_empty() { continue; }
+                self.draw([blank(), view::headline(group, members.len())]);
+                self.draw(members.iter().map(|t| view::task_row(t, span(format!("   {}  ", t.short()), FAINT), "●", false, call.all, self.width - 1)));
+            }
+            return Ok(0);
+        }
         for group in Group::ALL {
             for task in tasks.iter().filter(|t| t.group() == group) {
                 let place = if call.all { task.project.as_ref().map(|p| format!("{} · ", one_line(p))).unwrap_or_default() } else { String::new() };
-                say(&format!("{}  {}  {}", self.style("2", &task.short()), one_line(&task.title), self.style("2", &format!("{place}{} · ", task.agent.map_or("Personal", Agent::name))) + &self.status(task)));
+                say(&format!("{}  {}  {place}{} · {}", task.short(), one_line(&task.title), task.agent.map_or("Personal", Agent::name), task.status()));
             }
         }
         if tasks.is_empty() { say(if call.all { "No tasks yet." } else { "No tasks in this folder. Use --all to see every project." }); }
         Ok(0)
     }
 
+    /// Lines such as “name: fact”, as a table in a terminal.
+    fn facts(&self, heading: &str, lines: &[String]) {
+        if !self.draw([line(format!(" {heading}"), HEAD)].into_iter().chain(view::info_rows(lines, self.width))) { lines.iter().for_each(|l| say(&clean(l))); }
+    }
+
+    fn show_drawn(&self, detail: &Detail, brief: bool) {
+        let task = &detail.task;
+        let mut rows = vec![];
+        let state = row(vec![span(format!("{} ", view::symbol(task, "●")), view::style(task)), span(task.status(), view::style(task))]);
+        if brief { rows.extend([blank(), state]); }
+        else {
+            rows.push(Line::justified(row(vec![span("◆ ", HEAD), span(title(&task.title), STRONG)]), state, self.width - 1));
+            let about = [Some(task.short()), task.agent.map(|a| a.name().into()), task.project.clone(), detail.branch.clone()];
+            rows.push(line(format!("  {}", about.into_iter().flatten().map(|p| title(&p)).collect::<Vec<_>>().join(" · ")), FAINT));
+        }
+        if let Some(error) = detail.error.as_ref().filter(|e| !e.is_empty()) { rows.push(blank()); rows.extend(transcript::words(error, span("✗ ", ink(Color::Red)), self.width, PLAIN)); }
+        if let Some(summary) = detail.summary.as_ref().filter(|s| !s.is_empty() && (!brief || detail.plan_ready)) { rows.push(blank()); rows.extend(transcript::words(summary, span("  ", PLAIN), self.width, PLAIN)); }
+        for question in &detail.questions {
+            rows.push(blank());
+            rows.extend(transcript::words(&question.prompt, span("? ", ink(Color::Yellow)), self.width, STRONG));
+            rows.extend(question.options.iter().enumerate().map(|(n, o)| row(vec![span(format!("  {}. {}", n + 1, title(&o.label)), PLAIN), span(if o.detail.is_empty() { String::new() } else { format!("  {}", title(&o.detail)) }, FAINT)])));
+        }
+        if let Some(location) = &detail.location { rows.extend([blank(), line(format!("  {}", title(location)), FAINT)]); }
+        let files = &detail.changed_files;
+        if !files.is_empty() {
+            rows.extend([blank(), line(format!("  {} changed", crate::util::plural(files.len(), "file")), STRONG)]);
+            rows.extend(files.iter().take(40).map(|f| line(format!("    {}", title(f)), FAINT)));
+        }
+        rows.push(blank());
+        rows.extend(row(vec![span("› ", HEAD), span(next_step(detail), FAINT)]).wrapped(self.width, "  "));
+        self.draw(rows);
+    }
+
     fn show(&self, detail: &Detail, brief: bool) {
+        if self.paint.is_some() { return self.show_drawn(detail, brief); }
         let task = &detail.task;
         if !brief {
-            say(&self.style("1", &one_line(&task.title)));
+            say(&one_line(&task.title));
             let about = [Some(task.short()), task.agent.map(|a| a.name().into()), task.project.clone(), detail.branch.clone()];
-            say(&self.style("2", &about.into_iter().flatten().map(|p| one_line(&p)).collect::<Vec<_>>().join(" · ")));
+            say(&about.into_iter().flatten().map(|p| one_line(&p)).collect::<Vec<_>>().join(" · "));
         }
-        say(&self.status(task));
+        say(task.status());
         if let Some(error) = detail.error.as_ref().filter(|e| !e.is_empty()) { say(&clean(error)); }
         if let Some(summary) = detail.summary.as_ref().filter(|s| !s.is_empty() && (!brief || detail.plan_ready)) { say(&format!("\n{}", clean(summary))); }
         for question in &detail.questions { say(&format!("\n{}", clean(&question.prompt))); for option in &question.options { say(&format!("  - {}", one_line(&option.label))); } }
         if let Some(location) = &detail.location { say(&format!("\n{}", one_line(location))); }
         if !detail.changed_files.is_empty() { say("\nChanged files"); for path in detail.changed_files.iter().take(40) { say(&format!("  {}", one_line(path))); } }
-        say(&self.style("2", &format!("\nNext: {}", next_step(detail))));
+        say(&format!("\nNext: {}", next_step(detail)));
     }
 
     fn show_review(&self, review: &Review) {
-        for line in clean(&review.text).lines() {
-            let code = if !review.is_diff { "0" } else if line.starts_with("+++") || line.starts_with("---") || line.starts_with("diff ") { "1" } else if line.starts_with('+') { "32" } else if line.starts_with('-') { "31" } else if line.starts_with("@@") { "36" } else { "0" };
-            say(&if code == "0" { line.to_string() } else { self.style(code, line) });
+        if self.paint.is_some() {
+            let document = Document::new(review);
+            self.draw([document.summary()]);
+            self.draw((0..document.count()).map(|n| document.line(n, self.width)));
+            let notes = document.warnings.iter().map(|w| row(vec![span(" ! ", ink(Color::Yellow)), span(title(w), PLAIN)]));
+            let effects = document.effects.iter().flatten().map(|e| row(vec![span(" → ", ACCENT), span(title(e), PLAIN)]));
+            self.draw(std::iter::once(blank()).chain(notes.chain(effects).flat_map(|l| l.wrapped(self.width, "   "))));
+            return;
         }
+        say(clean(&review.text).trim_end_matches('\n'));
         say("");
         for note in &review.warnings { say(&format!("  • {}", clean(note))); }
         for effect in review.accept_effects.iter().flatten() { say(&format!("  → {}", clean(effect))); }
@@ -413,18 +493,54 @@ impl Tool {
 
     fn print(&self, entries: Vec<Entry>) {
         for entry in entries {
+            if self.paint.is_some() {
+                let rows = transcript::block(&entry, self.width, false);
+                // Replies stand apart; the steps between them read as one list.
+                let apart = !matches!(entry.kind, Kind::Tool | Kind::Result | Kind::Lifecycle) && !rows.is_empty();
+                if rows.is_empty() { continue; }
+                if self.apart.replace(apart) || apart { self.draw([blank()]); }
+                self.draw(rows);
+                continue;
+            }
             let title = one_line(&entry.title);
             match entry.kind {
                 Kind::Message => say(&format!("\n{}\n", clean(&entry.detail))),
-                Kind::Person => say(&self.style("1", &format!("> {}", clean(&entry.detail)))),
-                Kind::Error => say(&self.style("31", &clean(if entry.detail.is_empty() { &entry.title } else { &entry.detail }))),
-                Kind::Warning => say(&self.style("33", &title)),
-                Kind::Result if title.contains("failed") || title.contains("unknown") => say(&self.style("33", &format!("  {title}\n{}", clip(&clean(&entry.detail), 600)))),
+                Kind::Person => say(&format!("> {}", clean(&entry.detail))),
+                Kind::Error => say(&clean(if entry.detail.is_empty() { &entry.title } else { &entry.detail })),
+                Kind::Warning => say(&title),
+                Kind::Result if title.contains("failed") || title.contains("unknown") => say(&format!("  {title}\n{}", clip(&clean(&entry.detail), 600))),
                 Kind::Result => {}
-                Kind::Tool | Kind::Lifecycle => say(&self.style("2", &format!("  {title}"))),
+                Kind::Tool | Kind::Lifecycle | Kind::Outcome => say(&format!("  {title}")),
             }
         }
     }
+}
+
+/// Each setting with its value, and what it does underneath.
+fn settings_rows(lines: &[String], width: usize) -> Vec<Line> {
+    let mut rows = vec![line(" Settings", HEAD)];
+    for text in lines.iter().flat_map(|l| l.lines()) {
+        match text.split_once(" = ") {
+            Some((name, value)) => rows.extend([blank(), row(vec![span(format!("   {}", pad(&title(name), 14)), STRONG), span(title(value), if value == "(default)" { FAINT } else { ACCENT })])]),
+            None => rows.extend(line(format!("   {}", title(text)), FAINT).wrapped(width, "   ")),
+        }
+    }
+    rows.extend([blank(), line("   delegate settings <name> <value> changes one", FAINT)]);
+    rows
+}
+
+/// The help text, with each command set apart from what it does.
+fn help_rows() -> Vec<Line> {
+    let mut rows = vec![row(vec![span(" ◆ ", HEAD), span("Delegate", STRONG), span(format!("  {}", env!("CARGO_PKG_VERSION")), FAINT)])];
+    rows.extend(HELP.lines().enumerate().map(|(n, text)| {
+        let split = text.char_indices().nth(35).map_or(text.len(), |c| c.0);
+        match text.strip_prefix("  delegate") {
+            Some(_) => row(vec![span("   delegate", FAINT), span(&text[10..split], STRONG), span(&text[split..], FAINT)]),
+            None if n == 0 => line(format!("   {text}"), PLAIN),
+            None => line(format!(" {text}"), FAINT),
+        }
+    }));
+    rows
 }
 
 fn next_step(detail: &Detail) -> String {
@@ -441,21 +557,6 @@ fn next_step(detail: &Detail) -> String {
     }
 }
 
-/// Reads a transcript as it grows.
-struct Feed { path: PathBuf, read: u64 }
-
-impl Feed {
-    fn open(path: &str) -> Feed { Feed { path: path.into(), read: 0 } }
-    fn poll(&mut self) -> Vec<Entry> {
-        let mut data = Vec::new();
-        let Ok(mut file) = std::fs::File::open(&self.path) else { return vec![] };
-        if file.seek(std::io::SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut data).is_err() { return vec![]; }
-        let end = data.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-        self.read += end as u64;
-        String::from_utf8_lossy(&data[..end]).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,8 +567,10 @@ mod tests {
 
     #[test]
     fn tasks_and_commands_are_told_apart() {
-        assert_eq!(read("fix the tests").unwrap().0, "run");
-        assert_eq!(read("--|ls").unwrap(), ("run".into(), Call { words: vec!["ls".into()], ..Call::default() }));
+        assert_eq!(read("fix the tests").unwrap().0, "say");
+        assert_eq!(read("fix the tests|--json").unwrap().0, "run");
+        assert_eq!(read("--plan").unwrap().0, "");
+        assert_eq!(read("--|ls").unwrap(), ("say".into(), Call { words: vec!["ls".into()], ..Call::default() }));
         assert!(read("lss").unwrap_err().contains("no command"));
         assert_eq!(read("list|--all").unwrap().0, "ls");
         let (name, call) = read("run|--agent=codex|-d|x y").unwrap();

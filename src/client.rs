@@ -2,8 +2,9 @@
 use crate::daemon::{self, Presence};
 use crate::platform;
 use crate::protocol::*;
+use crate::stream::Entry;
 use crate::util::Result;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -97,6 +98,21 @@ impl Client {
     }
     pub fn text(&self, request: &Request) -> Result<(String, Vec<String>)> {
         match self.call(request, 30)? { Reply::Text { title, lines } => Ok((title, lines)), Reply::Failed { message } => Err(message), _ => Err(UNEXPECTED.into()) }
+    }
+}
+
+/// Reads a transcript as it grows.
+pub struct Feed { path: PathBuf, read: u64 }
+
+impl Feed {
+    pub fn open(path: &str) -> Feed { Feed { path: path.into(), read: 0 } }
+    pub fn poll(&mut self) -> Vec<Entry> {
+        let mut data = Vec::new();
+        let Ok(mut file) = std::fs::File::open(&self.path) else { return vec![] };
+        if file.seek(std::io::SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut data).is_err() { return vec![]; }
+        let end = data.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        self.read += end as u64;
+        String::from_utf8_lossy(&data[..end]).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
 }
 

@@ -1,10 +1,22 @@
 //! Everything that differs by operating system. No other file may ask which one it runs on.
+pub mod terminal;
+
 use crate::util::Result;
 use interprocess::local_socket::{prelude::*, ListenerOptions, Stream};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+/// Opens a folder in the system's file manager.
+pub fn reveal(path: &Path) -> Result<()> {
+    let program = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    if !path.is_dir() { return Err(format!("There is no folder at {}.", path.display())); }
+    let program = which(program).ok_or(format!("{program} is not installed."))?;
+    let mut child = Command::new(program).arg(path).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
 
 pub const DATA_VARIABLE: &str = "DELEGATE_HOME";
 
@@ -265,7 +277,7 @@ pub fn which(name: &str) -> Option<PathBuf> {
 
 /// Puts this program on the PATH. Returns the installed path and its folder.
 pub fn install(force: bool) -> Result<(PathBuf, PathBuf)> {
-    let program = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
+    let program = std::env::current_exe().and_then(|p| real(&p)).map_err(|e| e.to_string())?;
     let folder = home().join(".local/bin");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     #[cfg(unix)]
@@ -374,12 +386,19 @@ pub fn agent_environment() -> Vec<(String, String)> {
     if cfg!(target_os = "linux") && std::env::var_os("CLAUDE_CONFIG_DIR").is_none() { vec![("CLAUDE_CONFIG_DIR".into(), home().join(".claude").to_string_lossy().into_owned())] } else { vec![] }
 }
 
+/// The path with links followed. Windows spells these \\\\?\\C:\\…, which git and most programs refuse.
+pub fn real(path: &Path) -> std::io::Result<PathBuf> {
+    let found = path.canonicalize()?;
+    let plain = found.to_str().and_then(|p| p.strip_prefix(r"\\?\")).filter(|p| p.as_bytes().get(1) == Some(&b':')).map(PathBuf::from);
+    Ok(plain.unwrap_or(found))
+}
+
 /// The path with links followed, also when its last parts do not exist yet.
 pub fn resolve(path: &Path) -> PathBuf {
     let mut missing = Vec::new();
     let mut current = path;
     loop {
-        if let Ok(real) = current.canonicalize() { return missing.iter().rev().fold(real, |p, n| p.join(n)); }
+        if let Ok(real) = real(current) { return missing.iter().rev().fold(real, |p, n| p.join(n)); }
         let (Some(name), Some(parent)) = (current.file_name(), current.parent()) else { return path.to_path_buf() };
         missing.push(name.to_os_string());
         current = parent;
