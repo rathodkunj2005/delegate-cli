@@ -36,6 +36,8 @@ pub enum Event {
     Reply(Reply, Purpose), Unconfirmed(NewTask, Purpose), Library(Box<Library>), Directory(String), Edited(String), Notice(String, bool),
     /// One small step of a movement on screen.
     Glide,
+    /// The next frame of the opening.
+    Intro,
     Tick,
 }
 
@@ -136,6 +138,8 @@ pub struct Model {
     pub first: Option<String>,
     /// Rows of new output not slid into view yet.
     pub unseen: usize,
+    /// The frame of the opening on screen, while it plays.
+    pub intro: Option<usize>,
     glide: i64, drafts: HashMap<Option<Uuid>, Editor>, history_index: Option<usize>, quit_armed: usize, answered: Option<String>, sent_answer: Option<Questions>,
     dismissed_approval: Option<Uuid>, dismissed_sharing: Option<String>, batch: Option<Batch>, unconfirmed: Vec<NewTask>, opened: f64,
 }
@@ -148,7 +152,7 @@ impl Model {
         Model { width: 80, height: 24, directory, home, connection: Connection::Connecting("Connecting to Delegate…".into()), board: None, project: None, open: None, detail: None, transcript: Transcript::default(),
             editor: Editor::default(), overlay: None, toast: None, agent: None, models: HashMap::new(), efforts: HashMap::new(), access: None, plan_first: false, shows_all: false, library: Library::default(), search: String::new(),
             file_matches: vec![], shows_tools: false, scroll: 0, selection: None, menu_index: 0, question: None, in_flight: None, frame: 0, preferences: Preferences::default(), depth: Depth::Basic, terminal: String::new(), vim: Vim::default(),
-            repeating: None, brief: None, queue: None, previous_visit: None, first: None, unseen: 0, glide: 0, drafts: HashMap::new(), history_index: None, quit_armed: 0, answered: None, sent_answer: None,
+            repeating: None, brief: None, queue: None, previous_visit: None, first: None, unseen: 0, intro: None, glide: 0, drafts: HashMap::new(), history_index: None, quit_armed: 0, answered: None, sent_answer: None,
             dismissed_approval: None, dismissed_sharing: None, batch: None, unconfirmed: vec![], opened: now() }
     }
 
@@ -289,6 +293,7 @@ impl Model {
             }
             Event::Edited(text) => self.editor.set(&text),
             Event::Notice(text, error) => if error { self.fail(&text) } else { self.show(&text) },
+            Event::Intro => self.intro = self.intro.map(|f| f + 1).filter(|f| *f < super::intro::FRAMES),
             Event::Glide => {
                 if self.glide != 0 {
                     let step = if self.glide.abs() < 4 { self.glide.signum() } else { self.glide / 4 };
@@ -449,7 +454,14 @@ impl Model {
 
     // MARK: Keys
 
+    /// Plays the opening, unless the person turned it off, came for one task, or has no room for it.
+    pub fn begin_intro(&mut self) {
+        if self.preferences.intro && self.preferences.motion && self.depth != Depth::None && self.open.is_none() && self.first.is_none() && self.width >= 40 && self.height >= 16 { self.intro = Some(0); }
+    }
+
     fn key(&mut self, key: Key) -> Effects {
+        // Typing ends the opening at once. The terminal's own answers are not typing.
+        if !matches!(key, Key::Reply(_)) { self.intro = None; }
         let empty = self.editor.is_empty();
         match key {
             Key::Control('c') => {

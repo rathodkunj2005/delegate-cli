@@ -1,6 +1,7 @@
 //! The interactive screen. Runs on the calling thread until the person leaves.
 use super::catalog::Visit;
 use super::input::KeyDecoder;
+use super::intro::{FRAME, FRAMES};
 use super::library::Library;
 use super::link::{Inbox, Link};
 use super::model::{Effect, Event, Model};
@@ -60,6 +61,8 @@ pub fn run(directory: String, start: Start) -> Result<()> {
     let mut unplaced_model = start.model.filter(|_| start.agent.is_none());
     if let Some((width, height)) = terminal::size() { model.handle(Event::Resize(width, height)); }
 
+    model.begin_intro();
+
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| { terminal::restore(); hook(info); }));
     terminal::take();
@@ -74,11 +77,11 @@ pub fn run(directory: String, start: Start) -> Result<()> {
     let load = |model: &Model| { let (inbox, folder, home) = (inbox.clone(), model.directory.clone(), PathBuf::from(&model.home)); std::thread::spawn(move || inbox.post(Event::Library(Box::new(Library::load(&folder, &home))))); };
     load(&model);
     let mut keys = KeyDecoder::default();
-    let (mut ticked, mut glided) = (Instant::now(), Instant::now());
+    let (mut ticked, mut glided, mut played) = (Instant::now(), Instant::now(), Instant::now());
     let mut dark = model.preferences.dark;
     let mut again: Vec<Event> = vec![];
     'screen: loop {
-        let limit = if !again.is_empty() { Some(0) } else if model.is_gliding() { Some(12) } else if keys.is_waiting() { Some(40) } else if model.is_animating() { Some(80) } else { None };
+        let limit = if !again.is_empty() { Some(0) } else if model.is_gliding() { Some(12) } else if model.intro.is_some() { Some(FRAME.saturating_sub(played.elapsed().as_millis() as u64)) } else if keys.is_waiting() { Some(40) } else if model.is_animating() { Some(80) } else { None };
         let got = input.wait(limit.map(Duration::from_millis));
         if got.ended { break; }
         let mut queue = std::mem::take(&mut again);
@@ -86,6 +89,8 @@ pub fn run(directory: String, start: Start) -> Result<()> {
         queue.extend(events.try_iter());
         if !got.bytes.is_empty() { queue.extend(keys.feed(&got.bytes).into_iter().map(Event::Key)); } else if keys.is_waiting() && !model.is_gliding() { queue.extend(keys.flush().into_iter().map(Event::Key)); }
         if model.is_gliding() && glided.elapsed() >= Duration::from_millis(10) { glided = Instant::now(); queue.push(Event::Glide); }
+        // By the clock, so a slow terminal skips frames instead of playing longer.
+        while model.intro.is_some() && queue.iter().filter(|e| matches!(e, Event::Intro)).count() < FRAMES && played.elapsed() >= Duration::from_millis(FRAME) { played += Duration::from_millis(FRAME); queue.push(Event::Intro); }
         if ticked.elapsed() >= Duration::from_millis(80) { ticked = Instant::now(); queue.push(Event::Tick); }
         for event in queue {
             for effect in model.handle(event) {

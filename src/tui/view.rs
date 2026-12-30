@@ -51,6 +51,7 @@ pub fn render(model: &mut Model) -> Frame {
     let mut body = if model.open.is_none() { home(model, space) } else { task(model, space) };
     body.resize(space, blank());
     rows.extend(body);
+    if let Some(frame) = model.intro && rows.len() > 1 { super::intro::cover(&mut rows[1..], model.width, frame); }
     rows.extend(bottom);
     Frame { rows: rows.into_iter().map(|r| r.truncated(model.width)).collect(), cursor: cursor.map(|(r, c)| (r + room, c)) }
 }

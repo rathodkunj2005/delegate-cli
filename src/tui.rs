@@ -4,6 +4,7 @@ pub mod catalog;
 mod commands;
 pub mod highlight;
 pub mod input;
+pub mod intro;
 pub mod library;
 mod link;
 pub mod model;

@@ -382,3 +382,27 @@ fn history_files_and_pages_are_in_reach() {
     assert!(render(&mut model).text().contains("Reply 59"));
     assert_eq!(delegate::tui::theme::Depth::detect(|n| (n == "NO_COLOR").then(|| "1".into())).name(), "no colors");
 }
+
+#[test]
+fn the_opening_plays_once_and_never_holds_up_typing() {
+    let fresh = || { let mut model = screen(100, 30, vec![task(1, "Ship", "review", "idle", Some(1))]); model.depth = delegate::tui::theme::Depth::Full; model.preferences.motion = true; model.begin_intro(); model };
+    let mut model = fresh();
+    let mut frames = 0;
+    while model.intro.is_some() {
+        let frame = render(&mut model);
+        assert!(frame.rows.len() == 30 && frame.rows.iter().all(|r| width(&r.text()) <= 100), "frame {frames}");
+        assert!(frame.text().contains("What should get done?"), "the message box stays in reach");
+        model.handle(Event::Intro);
+        frames += 1;
+    }
+    assert_eq!(frames, delegate::tui::intro::FRAMES);
+    assert!(render(&mut model).text().contains("Ship"));
+    let mut model = fresh();
+    model.handle(Event::Key(Key::Reply("11;rgb:0000/0000/0000".into())));
+    assert!(model.intro.is_some());
+    typed(&mut model, "f");
+    assert!(model.intro.is_none() && model.editor.text() == "f" && render(&mut model).text().contains("Ship"));
+    model.preferences.intro = false;
+    model.begin_intro();
+    assert!(model.intro.is_none());
+}

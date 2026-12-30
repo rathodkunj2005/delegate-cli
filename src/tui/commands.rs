@@ -352,7 +352,7 @@ impl Model {
             }
             List::Config => {
                 let p = &self.preferences;
-                items = [("motion", "Smooth motion", "Scrolling and new output glide", p.motion), ("bell", "Bell", "Ring the terminal when a task needs you", p.bell), ("title", "Window title", "Show what is working and waiting", p.title),
+                items = [("motion", "Smooth motion", "Scrolling and new output glide", p.motion), ("intro", "Opening animation", "Play it when Delegate opens. Needs smooth motion", p.intro), ("bell", "Bell", "Ring the terminal when a task needs you", p.bell), ("title", "Window title", "Show what is working and waiting", p.title),
                     ("details", "Full tool output", "Start with every step expanded", p.details), ("vim", "Vim keys", "esc leaves insert mode", p.vim), ("cat", "Cat", "Sleeps when the agents do", p.cat)].map(|(id, label, help, on)| Item { on: Some(on), ..item(id, label, help) }).into();
                 "Preferences".into()
             }
@@ -407,7 +407,7 @@ impl Model {
             let had = p.status.iter().any(|s| *s == id);
             p.status = STATUS.iter().map(|s| s.0).filter(|s| if *s == id { !had } else { p.status.iter().any(|o| o == s) }).map(Into::into).collect();
         } else {
-            let value = match id.as_str() { "motion" => &mut p.motion, "bell" => &mut p.bell, "title" => &mut p.title, "details" => &mut p.details, "vim" => &mut p.vim, _ => &mut p.cat };
+            let value = match id.as_str() { "motion" => &mut p.motion, "intro" => &mut p.intro, "bell" => &mut p.bell, "title" => &mut p.title, "details" => &mut p.details, "vim" => &mut p.vim, _ => &mut p.cat };
             *value = !*value;
         }
         self.pick(picker.list, "");
