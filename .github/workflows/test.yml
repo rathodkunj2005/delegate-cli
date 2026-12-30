@@ -21,3 +21,5 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --locked --examples
       - run: cargo test --locked --no-fail-fast -- --test-threads=2
+      - run: cargo build --locked --release
+      - run: cargo run --locked --release --example speed -- target/release/delegate

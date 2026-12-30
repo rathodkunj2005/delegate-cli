@@ -169,7 +169,7 @@ fn slash_commands_on_a_task_send_the_right_request() {
         ("/fresh be brief", |r, _| matches!(r, Request::Fresh { note, .. } if note == "be brief")), ("/compact", |r, _| matches!(r, Request::Fresh { .. })),
         ("/rename New name", |r, _| matches!(r, Request::Rename { title, .. } if title == "New name")), ("/undo", |r, _| matches!(r, Request::Undo { .. })),
         ("/diff", |r, _| matches!(r, Request::Review { .. })), ("/accept", |r, _| matches!(r, Request::Review { .. })),
-        ("/check", |r, _| matches!(r, Request::Check { agent: Agent::Codex, .. })), ("/attach 'my file.txt'", |r, _| matches!(r, Request::Attach { paths, .. } if paths == &["/home/me/site/my file.txt"])),
+        ("/check", |r, _| matches!(r, Request::Check { agent: Agent::Codex, .. })), ("/attach 'my file.txt'", |r, _| matches!(r, Request::Attach { paths, .. } if paths[0].replace('\\', "/") == "/home/me/site/my file.txt")),
         ("/model haiku", |r, _| matches!(r, Request::SetModel { model, .. } if model == "haiku")), ("/effort low", |r, _| matches!(r, Request::SetEffort { effort, .. } if effort == "low")),
         ("/permissions read-only", |r, _| matches!(r, Request::SetAccess { access: Access::ReadOnly, .. })), ("/usage", |r, _| matches!(r, Request::Usage {})),
         ("/release-notes", |r, _| matches!(r, Request::ReleaseNotes {})), ("/remember Use tabs", |r, _| matches!(r, Request::Remember { text, .. } if text == "Use tabs")),
@@ -246,7 +246,7 @@ fn copying_and_exporting_use_what_the_agent_said() {
     assert!(matches!(&model.run("copy", "")[0], Effect::Copy(t) if t.starts_with("Done.")));
     assert!(matches!(&model.run("copy", "2")[0], Effect::Copy(t) if t == "First"));
     assert!(matches!(&model.run("copy", "code")[0], Effect::Copy(t) if t == "make\n"));
-    assert!(matches!(&model.run("export", "out.md")[0], Effect::Export { path, text } if path == "/home/me/site/out.md" && text.contains("Second")));
+    assert!(matches!(&model.run("export", "out.md")[0], Effect::Export { path, text } if path.replace('\\', "/") == "/home/me/site/out.md" && text.contains("Second")));
 }
 
 #[test]
