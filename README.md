@@ -4,18 +4,18 @@ Hands work to Claude Code and Codex from the terminal, and keeps it going after 
 
 ## Install
 
-It needs `git`, and Claude Code or Codex signed in. This repository is private, so the download needs [GitHub's `gh`](https://cli.github.com) signed in to an account that can see it (`gh auth login`).
+It needs `git`, and Claude Code or Codex signed in.
 
 **macOS and Linux**
 
 ```sh
-gh api repos/rathodkunj2005/delegate-cli/contents/install.sh -H "Accept: application/vnd.github.raw" | sh
+curl -fsSL https://raw.githubusercontent.com/rathodkunj2005/delegate-cli/main/install.sh | sh
 ```
 
 **Windows** (PowerShell)
 
 ```powershell
-gh api repos/rathodkunj2005/delegate-cli/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
+irm https://raw.githubusercontent.com/rathodkunj2005/delegate-cli/main/install.ps1 | iex
 ```
 
 Then run `delegate`. If the Mac app's own `delegate` is already there, it stays, and this one is called `delegate-cli`. The same line updates. The programs are not signed: a file downloaded by hand from [Releases](https://github.com/rathodkunj2005/delegate-cli/releases) gets a warning from macOS or Windows, the lines above do not.

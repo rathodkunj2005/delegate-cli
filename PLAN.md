@@ -105,7 +105,7 @@ Steps 1 to 5 must keep compiling for Linux and Windows, so platform problems do 
 
 ## Repository
 
-Private: https://github.com/rathodkunj2005/delegate-cli (approved by Kunj, December 29). CI on Linux and Windows runs there. Set it up in step 0 with a build and the tests, so platform problems show early.
+Public since December 29, 2026: https://github.com/rathodkunj2005/delegate-cli (approved by Kunj, December 29). CI on Linux and Windows runs there. Set it up in step 0 with a build and the tests, so platform problems show early.
 
 ## Testing
 
@@ -130,6 +130,6 @@ The defaults apply if nobody answers. None of them blocks steps 0 to 5.
 2. Check the pinned commit. If 0.8.0 has shipped, compare the CLI files, move the pin and update PARITY.md.
 3. Check the Claude weekly limit before starting, and work in one session without parallel agents.
 4. Do step 0, then continue in order. Update PARITY.md in the same commit as each feature.
-5. Do not make the repository public, publish a package, install, or replace `~/.local/bin/delegate` without Kunj's word. Pushing build work to the private repository is approved (December 29).
+5. Do not publish a package, install, or replace `~/.local/bin/delegate` without Kunj's word. Pushing build work to the repository is approved (December 29).
 
 The assumption this plan rests on: Claude Code and Codex accept the same launch flags and print the same stream on all three systems. Step 0 should check that against their documentation, and step 6 against the real programs.
