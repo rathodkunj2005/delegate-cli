@@ -49,3 +49,5 @@ cargo build --examples && cargo test -- --test-threads=2
 ```
 
 Open question: whether Claude Code can be kept inside its folder on Windows. Until then the tool says that nothing limits it there, and asks first.
+
+[MIT license](LICENSE).
