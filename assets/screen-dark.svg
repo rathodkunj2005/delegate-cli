@@ -1,0 +1,274 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1376" height="854" viewBox="0 0 1376 854" role="img" aria-label="1 needs you · 1 running — Ship the pricing page — Delegate">
+<rect x="0.5" y="0.5" width="1375" height="853" rx="12.0" fill="#1b1815" stroke="#4a443c" stroke-width="1"/>
+<path d="M0.5 36.0 V12.0.5 a11.5 11.5 0 0 1 11.5 -11.5 H1364.0 a11.5 11.5 0 0 1 11.5 11.5 V36.0 Z" fill="#262019"/>
+<line x1="0.5" y1="36.0" x2="1375.5" y2="36.0" stroke="#4a443c" stroke-width="1"/>
+<circle cx="22" cy="18" r="5.5" fill="#6b3528"/>
+<circle cx="41" cy="18" r="5.5" fill="#6b5326"/>
+<circle cx="60" cy="18" r="5.5" fill="#3f5638"/>
+<text x="688" y="23" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13" fill="#a79f90">1 needs you · 1 running — Ship the pricing page — Delegate</text>
+<g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="15">
+<text x="22.00" y="61.30" fill="#9c8577" xml:space="preserve" textLength="81.00" lengthAdjust="spacing"> Projects</text>
+<text x="211.00" y="61.30" fill="#9c8577" textLength="54.00" lengthAdjust="spacing">ctrl+b</text>
+<text x="274.00" y="61.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="61.30" fill="#9c8577" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ‹</text>
+<text x="310.00" y="61.30" fill="#F3E6DC" font-weight="700" textLength="189.00" lengthAdjust="spacing">Ship the pricing page</text>
+<text x="661.00" y="61.30" fill="#ff9e64" textLength="9.00" lengthAdjust="spacing">⠋</text>
+<text x="679.00" y="61.30" fill="#9c8577" textLength="117.00" lengthAdjust="spacing">Claude Code ·</text>
+<text x="805.00" y="61.30" fill="#ff9e64" textLength="63.00" lengthAdjust="spacing">Running</text>
+<text x="877.00" y="61.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="61.30" fill="#9c8577" xml:space="preserve" textLength="72.00" lengthAdjust="spacing"> Changes</text>
+<text x="1228.00" y="61.30" fill="#9c8577" textLength="63.00" lengthAdjust="spacing">2 files</text>
+<text x="1300.00" y="61.30" fill="#b5ce7a" textLength="18.00" lengthAdjust="spacing">+3</text>
+<text x="1327.00" y="61.30" fill="#f2727f" textLength="18.00" lengthAdjust="spacing">-3</text>
+<text x="274.00" y="83.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="83.30" fill="#9c8577" xml:space="preserve" textLength="279.00" lengthAdjust="spacing">   site · delegate/pricing-page</text>
+<text x="877.00" y="83.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<rect x="886.00" y="93.00" width="9.00" height="22.00" fill="#3a2a24"/>
+<rect x="895.00" y="93.00" width="243.00" height="22.00" fill="#3a2a24"/>
+<rect x="1138.00" y="93.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="1156.00" y="93.00" width="27.00" height="22.00" fill="#3a2a24"/>
+<rect x="1183.00" y="93.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="1201.00" y="93.00" width="153.00" height="22.00" fill="#3a2a24"/>
+<text x="22.00" y="105.30" fill="#ff9e64" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ◆</text>
+<text x="49.00" y="105.30" fill="#F3E6DC" font-weight="700" textLength="36.00" lengthAdjust="spacing">site</text>
+<text x="256.00" y="105.30" fill="#f6c177" textLength="9.00" lengthAdjust="spacing">2</text>
+<text x="274.00" y="105.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="105.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="895.00" y="105.30" fill="#f3e6dc" font-weight="700" textLength="243.00" lengthAdjust="spacing">src/components/PlanCard.tsx</text>
+<text x="1156.00" y="105.30" fill="#b5ce7a" textLength="18.00" lengthAdjust="spacing">+2</text>
+<text x="1183.00" y="105.30" fill="#f2727f" textLength="18.00" lengthAdjust="spacing">-2</text>
+<rect x="292.00" y="115.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="310.00" y="115.00" width="522.00" height="22.00" fill="#3a2a24"/>
+<rect x="832.00" y="115.00" width="36.00" height="22.00" fill="#3a2a24"/>
+<rect x="886.00" y="115.00" width="45.00" height="22.00" fill="#42211f"/>
+<rect x="931.00" y="115.00" width="18.00" height="22.00" fill="#42211f"/>
+<rect x="949.00" y="115.00" width="54.00" height="22.00" fill="#42211f"/>
+<rect x="1003.00" y="115.00" width="9.00" height="22.00" fill="#42211f"/>
+<rect x="1012.00" y="115.00" width="72.00" height="22.00" fill="#42211f"/>
+<rect x="1084.00" y="115.00" width="9.00" height="22.00" fill="#42211f"/>
+<rect x="1093.00" y="115.00" width="72.00" height="22.00" fill="#42211f"/>
+<rect x="1165.00" y="115.00" width="99.00" height="22.00" fill="#42211f"/>
+<rect x="1264.00" y="115.00" width="45.00" height="22.00" fill="#42211f"/>
+<rect x="1309.00" y="115.00" width="27.00" height="22.00" fill="#42211f"/>
+<rect x="1336.00" y="115.00" width="18.00" height="22.00" fill="#42211f"/>
+<text x="49.00" y="127.30" fill="#f6c177" textLength="9.00" lengthAdjust="spacing">!</text>
+<text x="67.00" y="127.30" fill="#F3E6DC" textLength="162.00" lengthAdjust="spacing">Fix checkout tests</text>
+<text x="274.00" y="127.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="127.30" fill="#ff9e64" font-weight="700" textLength="9.00" lengthAdjust="spacing">›</text>
+<text x="310.00" y="127.30" fill="#f3e6dc" textLength="513.00" lengthAdjust="spacing">Build the pricing page from the new plan cards, and add a</text>
+<text x="877.00" y="127.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="127.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   1</text>
+<text x="931.00" y="127.30" fill="#f2727f" textLength="9.00" lengthAdjust="spacing">-</text>
+<text x="949.00" y="127.30" fill="#e39bc9" textLength="54.00" lengthAdjust="spacing">export</text>
+<text x="1012.00" y="127.30" fill="#e39bc9" textLength="72.00" lengthAdjust="spacing">function</text>
+<text x="1093.00" y="127.30" fill="#8ccfc1" textLength="72.00" lengthAdjust="spacing">PlanCard</text>
+<text x="1165.00" y="127.30" fill="#f3e6dc" textLength="90.00" lengthAdjust="spacing">({ plan }:</text>
+<text x="1264.00" y="127.30" fill="#8ccfc1" textLength="45.00" lengthAdjust="spacing">Props</text>
+<text x="1309.00" y="127.30" fill="#f3e6dc" textLength="27.00" lengthAdjust="spacing">) {</text>
+<rect x="22.00" y="137.00" width="27.00" height="22.00" fill="#3a2a24"/>
+<rect x="49.00" y="137.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="67.00" y="137.00" width="189.00" height="22.00" fill="#3a2a24"/>
+<rect x="256.00" y="137.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="292.00" y="137.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="310.00" y="137.00" width="135.00" height="22.00" fill="#3a2a24"/>
+<rect x="445.00" y="137.00" width="423.00" height="22.00" fill="#3a2a24"/>
+<rect x="886.00" y="137.00" width="45.00" height="22.00" fill="#2a331e"/>
+<rect x="931.00" y="137.00" width="18.00" height="22.00" fill="#2a331e"/>
+<rect x="949.00" y="137.00" width="54.00" height="22.00" fill="#2a331e"/>
+<rect x="1003.00" y="137.00" width="9.00" height="22.00" fill="#2a331e"/>
+<rect x="1012.00" y="137.00" width="72.00" height="22.00" fill="#2a331e"/>
+<rect x="1084.00" y="137.00" width="9.00" height="22.00" fill="#2a331e"/>
+<rect x="1093.00" y="137.00" width="72.00" height="22.00" fill="#2a331e"/>
+<rect x="1165.00" y="137.00" width="180.00" height="22.00" fill="#2a331e"/>
+<rect x="1345.00" y="137.00" width="9.00" height="22.00" fill="#2a331e"/>
+<text x="49.00" y="149.30" fill="#ff9e64" textLength="9.00" lengthAdjust="spacing">⠋</text>
+<text x="67.00" y="149.30" fill="#f3e6dc" font-weight="700" textLength="189.00" lengthAdjust="spacing">Ship the pricing page</text>
+<text x="274.00" y="149.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="310.00" y="149.30" fill="#f3e6dc" textLength="135.00" lengthAdjust="spacing">billing toggle.</text>
+<text x="877.00" y="149.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="149.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   1</text>
+<text x="931.00" y="149.30" fill="#b5ce7a" textLength="9.00" lengthAdjust="spacing">+</text>
+<text x="949.00" y="149.30" fill="#e39bc9" textLength="54.00" lengthAdjust="spacing">export</text>
+<text x="1012.00" y="149.30" fill="#e39bc9" textLength="72.00" lengthAdjust="spacing">function</text>
+<text x="1093.00" y="149.30" fill="#8ccfc1" textLength="72.00" lengthAdjust="spacing">PlanCard</text>
+<text x="1165.00" y="149.30" fill="#f3e6dc" textLength="180.00" lengthAdjust="spacing">({ plan, yearly }) {</text>
+<text x="22.00" y="171.30" fill="#F3E6DC" xml:space="preserve" textLength="207.00" lengthAdjust="spacing">   ✓ Rewrite the README</text>
+<text x="274.00" y="171.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="171.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="171.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   2</text>
+<text x="967.00" y="171.30" fill="#e39bc9" textLength="54.00" lengthAdjust="spacing">return</text>
+<text x="1021.00" y="171.30" fill="#F3E6DC" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> (</text>
+<text x="49.00" y="193.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">○</text>
+<text x="67.00" y="193.30" fill="#F3E6DC" textLength="90.00" lengthAdjust="spacing">Windows CI</text>
+<text x="274.00" y="193.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="193.30" fill="#9c8577" xml:space="preserve" textLength="27.00" lengthAdjust="spacing">  ⎿</text>
+<text x="328.00" y="193.30" fill="#8ccfc1" textLength="36.00" lengthAdjust="spacing">Read</text>
+<text x="391.00" y="193.30" fill="#9c8577" textLength="189.00" lengthAdjust="spacing">src/pages/pricing.tsx</text>
+<text x="877.00" y="193.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="193.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   3</text>
+<text x="931.00" y="193.30" fill="#F3E6DC" xml:space="preserve" textLength="189.00" lengthAdjust="spacing">      &lt;div className=</text>
+<text x="1120.00" y="193.30" fill="#b5ce7a" textLength="54.00" lengthAdjust="spacing">"card"</text>
+<text x="1174.00" y="193.30" fill="#F3E6DC" textLength="9.00" lengthAdjust="spacing">&gt;</text>
+<text x="22.00" y="215.30" fill="#ff9e64" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ◆</text>
+<text x="49.00" y="215.30" fill="#F3E6DC" font-weight="700" textLength="27.00" lengthAdjust="spacing">api</text>
+<text x="256.00" y="215.30" fill="#f6c177" textLength="9.00" lengthAdjust="spacing">1</text>
+<text x="274.00" y="215.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="215.30" fill="#9c8577" xml:space="preserve" textLength="27.00" lengthAdjust="spacing">  ⎿</text>
+<text x="328.00" y="215.30" fill="#8ccfc1" textLength="36.00" lengthAdjust="spacing">Read</text>
+<text x="391.00" y="215.30" fill="#9c8577" textLength="243.00" lengthAdjust="spacing">src/components/PlanCard.tsx</text>
+<text x="877.00" y="215.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="215.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   4</text>
+<text x="931.00" y="215.30" fill="#F3E6DC" xml:space="preserve" textLength="252.00" lengthAdjust="spacing">        &lt;h3&gt;{plan.name}&lt;/h3&gt;</text>
+<rect x="886.00" y="225.00" width="45.00" height="22.00" fill="#42211f"/>
+<rect x="931.00" y="225.00" width="18.00" height="22.00" fill="#42211f"/>
+<rect x="949.00" y="225.00" width="225.00" height="22.00" fill="#42211f"/>
+<rect x="1174.00" y="225.00" width="180.00" height="22.00" fill="#42211f"/>
+<text x="22.00" y="237.30" fill="#F3E6DC" xml:space="preserve" textLength="198.00" lengthAdjust="spacing">   ✓ Add rate limiting</text>
+<text x="274.00" y="237.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="237.30" fill="#9c8577" xml:space="preserve" textLength="27.00" lengthAdjust="spacing">  ⎿</text>
+<text x="328.00" y="237.30" fill="#b5ce7a" textLength="36.00" lengthAdjust="spacing">Edit</text>
+<text x="391.00" y="237.30" fill="#9c8577" textLength="243.00" lengthAdjust="spacing">src/components/PlanCard.tsx</text>
+<text x="634.00" y="237.30" fill="#b5ce7a" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">  +5</text>
+<text x="670.00" y="237.30" fill="#f2727f" xml:space="preserve" textLength="27.00" lengthAdjust="spacing"> -5</text>
+<text x="877.00" y="237.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="237.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   5</text>
+<text x="931.00" y="237.30" fill="#f2727f" textLength="9.00" lengthAdjust="spacing">-</text>
+<text x="949.00" y="237.30" fill="#f3e6dc" xml:space="preserve" textLength="225.00" lengthAdjust="spacing">      &lt;p&gt;{plan.price}&lt;/p&gt;</text>
+<rect x="886.00" y="247.00" width="45.00" height="22.00" fill="#2a331e"/>
+<rect x="931.00" y="247.00" width="18.00" height="22.00" fill="#2a331e"/>
+<rect x="949.00" y="247.00" width="90.00" height="22.00" fill="#2a331e"/>
+<rect x="1039.00" y="247.00" width="45.00" height="22.00" fill="#2a331e"/>
+<rect x="1084.00" y="247.00" width="171.00" height="22.00" fill="#2a331e"/>
+<rect x="1255.00" y="247.00" width="99.00" height="22.00" fill="#2a331e"/>
+<text x="49.00" y="259.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">○</text>
+<text x="67.00" y="259.30" fill="#F3E6DC" textLength="135.00" lengthAdjust="spacing">Migrate billing</text>
+<text x="274.00" y="259.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="259.30" fill="#9c8577" xml:space="preserve" textLength="27.00" lengthAdjust="spacing">  ⎿</text>
+<text x="328.00" y="259.30" fill="#b5ce7a" textLength="36.00" lengthAdjust="spacing">Edit</text>
+<text x="391.00" y="259.30" fill="#9c8577" textLength="189.00" lengthAdjust="spacing">src/pages/pricing.tsx</text>
+<text x="580.00" y="259.30" fill="#b5ce7a" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">  +1</text>
+<text x="616.00" y="259.30" fill="#f2727f" xml:space="preserve" textLength="27.00" lengthAdjust="spacing"> -1</text>
+<text x="877.00" y="259.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="259.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   5</text>
+<text x="931.00" y="259.30" fill="#b5ce7a" textLength="9.00" lengthAdjust="spacing">+</text>
+<text x="949.00" y="259.30" fill="#f3e6dc" xml:space="preserve" textLength="90.00" lengthAdjust="spacing">      &lt;p&gt;{</text>
+<text x="1039.00" y="259.30" fill="#ff9e64" textLength="45.00" lengthAdjust="spacing">price</text>
+<text x="1084.00" y="259.30" fill="#f3e6dc" textLength="171.00" lengthAdjust="spacing">(plan, yearly)}&lt;/p&gt;</text>
+<text x="274.00" y="281.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="281.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="281.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   6</text>
+<text x="931.00" y="281.30" fill="#F3E6DC" xml:space="preserve" textLength="108.00" lengthAdjust="spacing">      &lt;/div&gt;</text>
+<text x="274.00" y="303.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="303.30" fill="#ff9e64" textLength="9.00" lengthAdjust="spacing">●</text>
+<text x="310.00" y="303.30" fill="#F3E6DC" textLength="522.00" lengthAdjust="spacing">The pricing page now reads from the new plan cards, with a</text>
+<text x="877.00" y="303.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="303.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   7</text>
+<text x="931.00" y="303.30" fill="#F3E6DC" xml:space="preserve" textLength="54.00" lengthAdjust="spacing">    );</text>
+<text x="274.00" y="325.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="325.30" fill="#F3E6DC" xml:space="preserve" textLength="585.00" lengthAdjust="spacing">   monthly/yearly toggle that defaults to yearly. I'm running the</text>
+<text x="877.00" y="325.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="325.30" fill="#9c8577" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> }</text>
+<text x="274.00" y="347.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="347.30" fill="#F3E6DC" xml:space="preserve" textLength="477.00" lengthAdjust="spacing">   test suite now to make sure checkout still passes.</text>
+<text x="877.00" y="347.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<rect x="886.00" y="357.00" width="9.00" height="22.00" fill="#3a2a24"/>
+<rect x="895.00" y="357.00" width="189.00" height="22.00" fill="#3a2a24"/>
+<rect x="1084.00" y="357.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="1102.00" y="357.00" width="27.00" height="22.00" fill="#3a2a24"/>
+<rect x="1129.00" y="357.00" width="18.00" height="22.00" fill="#3a2a24"/>
+<rect x="1147.00" y="357.00" width="207.00" height="22.00" fill="#3a2a24"/>
+<text x="274.00" y="369.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="369.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="895.00" y="369.30" fill="#f3e6dc" font-weight="700" textLength="189.00" lengthAdjust="spacing">src/pages/pricing.tsx</text>
+<text x="1102.00" y="369.30" fill="#b5ce7a" textLength="18.00" lengthAdjust="spacing">+1</text>
+<text x="1129.00" y="369.30" fill="#f2727f" textLength="18.00" lengthAdjust="spacing">-1</text>
+<text x="274.00" y="391.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="391.30" fill="#9c8577" xml:space="preserve" textLength="27.00" lengthAdjust="spacing">  ⎿</text>
+<text x="328.00" y="391.30" fill="#f6c177" textLength="27.00" lengthAdjust="spacing">Run</text>
+<text x="391.00" y="391.30" fill="#9c8577" textLength="72.00" lengthAdjust="spacing">npm test</text>
+<text x="877.00" y="391.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="391.30" fill="#9c8577" xml:space="preserve" textLength="54.00" lengthAdjust="spacing">     ⋯</text>
+<rect x="886.00" y="401.00" width="45.00" height="22.00" fill="#42211f"/>
+<rect x="931.00" y="401.00" width="18.00" height="22.00" fill="#42211f"/>
+<rect x="949.00" y="401.00" width="45.00" height="22.00" fill="#42211f"/>
+<rect x="994.00" y="401.00" width="171.00" height="22.00" fill="#42211f"/>
+<rect x="1165.00" y="401.00" width="81.00" height="22.00" fill="#42211f"/>
+<rect x="1246.00" y="401.00" width="9.00" height="22.00" fill="#42211f"/>
+<rect x="1255.00" y="401.00" width="99.00" height="22.00" fill="#42211f"/>
+<text x="274.00" y="413.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="413.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="413.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   8</text>
+<text x="931.00" y="413.30" fill="#f2727f" textLength="9.00" lengthAdjust="spacing">-</text>
+<text x="949.00" y="413.30" fill="#e39bc9" textLength="45.00" lengthAdjust="spacing">const</text>
+<text x="994.00" y="413.30" fill="#f3e6dc" xml:space="preserve" textLength="162.00" lengthAdjust="spacing"> DEFAULT_BILLING =</text>
+<text x="1165.00" y="413.30" fill="#b5ce7a" textLength="81.00" lengthAdjust="spacing">"monthly"</text>
+<text x="1246.00" y="413.30" fill="#f3e6dc" textLength="9.00" lengthAdjust="spacing">;</text>
+<rect x="886.00" y="423.00" width="45.00" height="22.00" fill="#2a331e"/>
+<rect x="931.00" y="423.00" width="18.00" height="22.00" fill="#2a331e"/>
+<rect x="949.00" y="423.00" width="45.00" height="22.00" fill="#2a331e"/>
+<rect x="994.00" y="423.00" width="171.00" height="22.00" fill="#2a331e"/>
+<rect x="1165.00" y="423.00" width="72.00" height="22.00" fill="#2a331e"/>
+<rect x="1237.00" y="423.00" width="9.00" height="22.00" fill="#2a331e"/>
+<rect x="1246.00" y="423.00" width="108.00" height="22.00" fill="#2a331e"/>
+<text x="274.00" y="435.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="435.30" fill="#ff9e64" textLength="9.00" lengthAdjust="spacing">⠋</text>
+<text x="310.00" y="435.30" fill="#9c8577" textLength="72.00" lengthAdjust="spacing">Working…</text>
+<text x="382.00" y="435.30" fill="#9c8577" xml:space="preserve" textLength="225.00" lengthAdjust="spacing"> · 2m 14s · /stop to stop</text>
+<text x="877.00" y="435.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="435.30" fill="#9c8577" xml:space="preserve" textLength="36.00" lengthAdjust="spacing">   8</text>
+<text x="931.00" y="435.30" fill="#b5ce7a" textLength="9.00" lengthAdjust="spacing">+</text>
+<text x="949.00" y="435.30" fill="#e39bc9" textLength="45.00" lengthAdjust="spacing">const</text>
+<text x="994.00" y="435.30" fill="#f3e6dc" xml:space="preserve" textLength="162.00" lengthAdjust="spacing"> DEFAULT_BILLING =</text>
+<text x="1165.00" y="435.30" fill="#b5ce7a" textLength="72.00" lengthAdjust="spacing">"yearly"</text>
+<text x="1237.00" y="435.30" fill="#f3e6dc" textLength="9.00" lengthAdjust="spacing">;</text>
+<text x="274.00" y="457.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="457.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="479.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="479.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="501.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="501.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="523.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="523.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="545.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="545.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="567.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="567.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="589.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="589.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="611.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="611.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="633.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="633.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="655.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="655.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="677.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="677.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="699.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="699.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="721.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="721.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="743.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="743.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="765.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="765.30" fill="#9c8577" textLength="594.00" lengthAdjust="spacing">╭────────────────────────────────────────────────────────────────╮</text>
+<text x="877.00" y="765.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="787.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="787.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="292.00" y="787.30" fill="#ff9e64" font-weight="700" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ›</text>
+<text x="319.00" y="787.30" fill="#9c8577" textLength="450.00" lengthAdjust="spacing">Send a message. The agent reads it after this turn</text>
+<text x="868.00" y="787.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="877.00" y="787.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="809.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="809.30" fill="#9c8577" textLength="594.00" lengthAdjust="spacing">╰────────────────────────────────────────────────────────────────╯</text>
+<text x="877.00" y="809.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="274.00" y="831.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="283.00" y="831.30" fill="#F3E6DC" xml:space="preserve" textLength="108.00" lengthAdjust="spacing"> Claude Code</text>
+<text x="391.00" y="831.30" fill="#9c8577" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ·</text>
+<text x="418.00" y="831.30" fill="#9c8577" textLength="36.00" lengthAdjust="spacing">opus</text>
+<text x="454.00" y="831.30" fill="#9c8577" xml:space="preserve" textLength="18.00" lengthAdjust="spacing"> ·</text>
+<text x="481.00" y="831.30" fill="#9c8577" textLength="243.00" lengthAdjust="spacing">Can edit the task workspace</text>
+<text x="796.00" y="831.30" fill="#9c8577" textLength="72.00" lengthAdjust="spacing">esc back</text>
+<text x="877.00" y="831.30" fill="#9c8577" textLength="9.00" lengthAdjust="spacing">│</text>
+<text x="886.00" y="831.30" fill="#9c8577" xml:space="preserve" textLength="162.00" lengthAdjust="spacing"> ctrl+l goes there</text>
+</g>
+</svg>
